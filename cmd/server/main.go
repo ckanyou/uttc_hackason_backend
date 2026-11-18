@@ -1,0 +1,195 @@
+// Command server はフリマアプリの API サーバー。
+//
+// 環境変数は .env.example を参照。
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/server"
+	"github.com/ckanyou/uttc_hackason_backend/internal/store/memory"
+	"github.com/ckanyou/uttc_hackason_backend/internal/store/mysql"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := run(log); err != nil {
+		log.Error("server stopped", "err", err.Error())
+		os.Exit(1)
+	}
+}
+
+type config struct {
+	port           string
+	production     bool
+	dsn            string
+	firebaseProj   string
+	imageBucket    string
+	allowedOrigins []string
+}
+
+func loadConfig() (config, error) {
+	c := config{
+		port:         getenv("PORT", "8080"),
+		production:   getenv("APP_ENV", "development") == "production",
+		dsn:          os.Getenv("DATABASE_DSN"),
+		firebaseProj: os.Getenv("FIREBASE_PROJECT_ID"),
+		imageBucket:  os.Getenv("IMAGE_BUCKET"),
+	}
+	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			c.allowedOrigins = append(c.allowedOrigins, o)
+		}
+	}
+	if c.production {
+		// 本番で開発用の設定が紛れ込まないよう、必須項目が欠けていたら起動しない。
+		switch {
+		case c.dsn == "":
+			return c, errors.New("DATABASE_DSN is required in production")
+		case c.firebaseProj == "":
+			return c, errors.New("FIREBASE_PROJECT_ID is required in production")
+		case c.imageBucket == "":
+			return c, errors.New("IMAGE_BUCKET is required in production")
+		case len(c.allowedOrigins) == 0:
+			return c, errors.New("ALLOWED_ORIGINS is required in production")
+		}
+	}
+	if c.dsn != "" && (!strings.Contains(c.dsn, "parseTime=true") || !strings.Contains(c.dsn, "loc=UTC")) {
+		return c, errors.New("DATABASE_DSN must contain parseTime=true and loc=UTC")
+	}
+	return c, nil
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var store usecase.Store
+	if cfg.dsn != "" {
+		db, err := sql.Open("mysql", cfg.dsn)
+		if err != nil {
+			return fmt.Errorf("open db: %w", err)
+		}
+		defer db.Close()
+		mysql.ConfigurePool(db)
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = db.PingContext(pctx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("ping db: %w", err)
+		}
+		store = mysql.New(db)
+	} else {
+		log.Warn("DATABASE_DSN is empty: using in-memory store with demo data (development only)")
+		store = demoStore()
+	}
+
+	var verifier auth.Verifier
+	if cfg.firebaseProj != "" {
+		verifier = auth.NewFirebaseVerifier(cfg.firebaseProj)
+	} else {
+		log.Warn("FIREBASE_PROJECT_ID is empty: accepting 'dev:<uid>' tokens (development only)")
+		verifier = auth.DevVerifier{}
+	}
+
+	isOwnImage := func(u string) bool { return strings.HasPrefix(u, "https://") } // 開発用
+	if cfg.imageBucket != "" {
+		prefix := "https://firebasestorage.googleapis.com/v0/b/" + cfg.imageBucket + "/o/"
+		isOwnImage = func(u string) bool { return strings.HasPrefix(u, prefix) }
+	}
+
+	if len(cfg.allowedOrigins) == 0 {
+		cfg.allowedOrigins = []string{"http://localhost:5173", "http://localhost:4173"}
+	}
+
+	h := server.Handler(ctx, server.Options{
+		Service:        usecase.NewService(store, isOwnImage),
+		Verifier:       verifier,
+		Logger:         log,
+		AllowedOrigins: cfg.allowedOrigins,
+		Production:     cfg.production,
+	})
+	srv := &http.Server{
+		Addr:              ":" + cfg.port,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      60 * time.Second, // AI のストリーミングを見越して長め
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening", "port", cfg.port, "production", cfg.production)
+		errCh <- srv.ListenAndServe()
+	}()
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+	// Cloud Run は停止前に SIGTERM を送り、10秒待つ。処理中のリクエストを終えてから止める。
+	sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return srv.Shutdown(sctx)
+}
+
+func getenv(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// demoStore は DB なしで画面を作るためのデモデータ入りストア。
+func demoStore() *memory.Store {
+	cats := []domain.Category{
+		{ID: "01JD0000000000000000000001", Name: "教科書・参考書", SortOrder: 1},
+		{ID: "01JD0000000000000000000002", Name: "実験・製図用品", SortOrder: 2},
+		{ID: "01JD0000000000000000000003", Name: "PC・電子機器", SortOrder: 3},
+		{ID: "01JD0000000000000000000004", Name: "電子部品・工作", SortOrder: 4},
+	}
+	st := memory.New(cats)
+	ctx := context.Background()
+	seller := domain.User{ID: domain.NewID(), FirebaseUID: "demo-seller", Nickname: "駒場の先輩", Campus: "komaba", CreatedAt: time.Now().UTC()}
+	_ = st.CreateUser(ctx, seller)
+	titles := []struct {
+		t   string
+		p   int
+		cat string
+	}{
+		{"線形代数入門（東京大学出版会）", 1800, cats[0].ID}, {"解析入門I", 2000, cats[0].ID},
+		{"関数電卓 fx-375ES", 900, cats[1].ID}, {"製図用シャープペン 0.3mm", 500, cats[1].ID},
+		{"USB-C ハブ 7in1", 1500, cats[2].ID}, {"Raspberry Pi 4 4GB", 6500, cats[2].ID},
+		{"ブレッドボード＋ジャンパワイヤ", 600, cats[3].ID}, {"Arduino Uno 互換機", 1200, cats[3].ID},
+	}
+	base := time.Now().UTC().Truncate(time.Microsecond)
+	for i, x := range titles {
+		created := base.Add(-time.Duration(i) * time.Minute)
+		_ = st.CreateItem(ctx, domain.Item{
+			ID: domain.NewID(), SellerID: seller.ID, CategoryID: x.cat, Title: x.t,
+			Description: "デモ用の商品です。", Price: x.p, Condition: domain.CondGood,
+			Status: domain.ItemOnSale, Campus: "komaba", Images: []string{},
+			CreatedAt: created, UpdatedAt: created,
+		})
+	}
+	return st
+}

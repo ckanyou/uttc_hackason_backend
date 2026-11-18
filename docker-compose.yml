@@ -1,0 +1,18 @@
+# ローカル開発用の MySQL。初回起動時にマイグレーションを流す。
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: uttc
+    ports:
+      - "127.0.0.1:3306:3306" # 外部に公開しない
+    volumes:
+      - ./db/migrations/000001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 5s
+      retries: 20
+volumes:
+  db-data:

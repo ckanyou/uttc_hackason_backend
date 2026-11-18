@@ -1,0 +1,126 @@
+package domain
+
+import (
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type ItemStatus string
+
+const (
+	ItemDraft   ItemStatus = "draft"
+	ItemOnSale  ItemStatus = "on_sale"
+	ItemTrading ItemStatus = "trading"
+	ItemSold    ItemStatus = "sold"
+	ItemHidden  ItemStatus = "hidden"
+)
+
+type Condition string
+
+const (
+	CondNew     Condition = "new"
+	CondLikeNew Condition = "like_new"
+	CondGood    Condition = "good"
+	CondFair    Condition = "fair"
+	CondPoor    Condition = "poor"
+	CondBad     Condition = "bad"
+)
+
+var validConditions = map[Condition]bool{
+	CondNew: true, CondLikeNew: true, CondGood: true, CondFair: true, CondPoor: true, CondBad: true,
+}
+
+const (
+	MinPrice      = 300
+	MaxPrice      = 9_999_999
+	MaxTitleLen   = 80
+	MaxDescLen    = 3000
+	MaxImages     = 4
+	MaxCourseCode = 32
+)
+
+type Item struct {
+	ID          string     `json:"id"`
+	SellerID    string     `json:"sellerId"`
+	CategoryID  string     `json:"categoryId"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Price       int        `json:"price"`
+	Condition   Condition  `json:"condition"`
+	Status      ItemStatus `json:"status"`
+	Campus      string     `json:"campus,omitempty"`
+	CourseCode  string     `json:"courseCode,omitempty"`
+	LikeCount   int        `json:"likeCount"`
+	Images      []string   `json:"images"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+}
+
+// ItemSummary は一覧用の軽い表現（必要な項目だけ返して転送量を減らす）。
+type ItemSummary struct {
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Price     int        `json:"price"`
+	Status    ItemStatus `json:"status"`
+	Thumbnail string     `json:"thumbnail"`
+	LikeCount int        `json:"likeCount"`
+	CreatedAt time.Time  `json:"createdAt"`
+}
+
+// NewItemInput は出品フォームの入力。
+type NewItemInput struct {
+	CategoryID  string    `json:"categoryId"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	Condition   Condition `json:"condition"`
+	Campus      string    `json:"campus"`
+	CourseCode  string    `json:"courseCode"`
+	Images      []string  `json:"images"`
+}
+
+var validCampus = map[string]bool{"": true, "komaba": true, "hongo": true, "kashiwa": true}
+
+// ImageURLChecker は画像URLが自分たちのストレージのものか判定する（外部URLの埋め込みを防ぐ）。
+type ImageURLChecker func(raw string) bool
+
+// Validate は入力を正規化して検証する。
+func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Description = strings.TrimSpace(in.Description)
+	in.CourseCode = strings.TrimSpace(in.CourseCode)
+
+	if n := utf8.RuneCountInString(in.Title); n == 0 || n > MaxTitleLen {
+		return invalid("title", "1〜80文字で入力してください")
+	}
+	if utf8.RuneCountInString(in.Description) > MaxDescLen {
+		return invalid("description", "3000文字以内で入力してください")
+	}
+	if in.Price < MinPrice || in.Price > MaxPrice {
+		return invalid("price", "300〜9,999,999円で入力してください")
+	}
+	if !validConditions[in.Condition] {
+		return invalid("condition", "商品の状態が不正です")
+	}
+	if !validCampus[in.Campus] {
+		return invalid("campus", "キャンパスが不正です")
+	}
+	if len(in.CourseCode) > MaxCourseCode {
+		return invalid("courseCode", "授業コードが長すぎます")
+	}
+	if !IsValidID(in.CategoryID) {
+		return invalid("categoryId", "カテゴリが不正です")
+	}
+	if len(in.Images) == 0 || len(in.Images) > MaxImages {
+		return invalid("images", "画像は1〜4枚です")
+	}
+	for _, img := range in.Images {
+		u, err := url.Parse(img)
+		if err != nil || u.Scheme != "https" || (isOwnImage != nil && !isOwnImage(img)) {
+			return invalid("images", "画像URLが不正です")
+		}
+	}
+	return nil
+}
