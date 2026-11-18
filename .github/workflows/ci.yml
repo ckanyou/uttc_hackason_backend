@@ -74,6 +74,9 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks-action が PR のコミット一覧を読むため
     steps:
       - uses: actions/checkout@v4
         with:
