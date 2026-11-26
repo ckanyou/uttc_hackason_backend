@@ -42,7 +42,9 @@ jobs:
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
-      # 最小インスタンス1・CPU常時割当・起動時CPUブーストでコールドスタートを消す（設計書の変更点#6）。
+      # 費用を抑えるため、既定は「アクセスがないときは0台・CPU はリクエスト処理中だけ」（Cloud Run の無料枠に収まる）。
+      # 審査・デモの日だけリポジトリ変数 MIN_INSTANCES=1 にすると、コールドスタートが消える（その間は常時課金）。
+      # 起動時 CPU ブーストは、0台から起動するときの待ち時間を縮める。
       # ALLOWED_ORIGINS はカンマを含むので区切り文字を ; に変えて渡す。
       - name: Deploy
         run: |
@@ -51,8 +53,9 @@ jobs:
             --region "$REGION" \
             --service-account "${{ vars.GCP_RUNTIME_SA }}" \
             --add-cloudsql-instances "${{ vars.CLOUDSQL_INSTANCE }}" \
-            --min-instances 1 \
-            --no-cpu-throttling \
+            --min-instances "${{ vars.MIN_INSTANCES || '0' }}" \
+            --max-instances 3 \
+            --cpu-throttling \
             --cpu-boost \
             --concurrency 80 \
             --allow-unauthenticated \

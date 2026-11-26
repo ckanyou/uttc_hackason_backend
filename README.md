@@ -62,7 +62,7 @@ db/migrations/         スキーマ（golang-migrate 形式）
 - 一覧は SQL 1本（サムネイルは JOIN）、OFFSET を使わないカーソルページング
 - GET は ETag で 304、1KB 超は gzip
 - `Server-Timing` ヘッダでサーバー処理時間を常に計測
-- Cloud Run は最小インスタンス1・CPU常時割当でコールドスタートなし
+- Cloud Run は既定で最小0台（無料枠内）。審査・デモの日はリポジトリ変数 `MIN_INSTANCES=1` でコールドスタートをなくす
 
 ## セキュリティの仕組み
 
@@ -104,5 +104,6 @@ GCP 側で一度だけ準備し、GitHub のリポジトリ変数（Settings →
 | FIREBASE_PROJECT_ID | uttc-hackason |
 | IMAGE_BUCKET | uttc-hackason.firebasestorage.app |
 | ALLOWED_ORIGINS | https://uttc-hackason-frontend.vercel.app,https://uttc-hackason-frontend-*-ckanyou.vercel.app |
+| MIN_INSTANCES（任意） | 0（既定）。デモの日だけ 1 にする |
 
 マイグレーションは初回に Cloud SQL へ `db/migrations/000001_init.up.sql` を適用してください。
