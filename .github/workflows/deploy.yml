@@ -66,5 +66,5 @@ jobs:
       - name: Smoke test
         run: |
           URL=$(gcloud run services describe "${{ vars.CLOUD_RUN_SERVICE }}" --region "$REGION" --format 'value(status.url)')
-          curl -fsS --retry 5 --retry-delay 3 "$URL/healthz"
+          curl -fsS --retry 5 --retry-delay 3 "$URL/health"
           curl -fsS "$URL/api/v1/categories" > /dev/null

@@ -40,7 +40,8 @@ func (a *API) Routes() *http.ServeMux {
 		})
 	}
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	// Cloud Run は末尾が z のパス（/healthz など）を予約していてアプリに届かないので /health にする。
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok"))
 	})
