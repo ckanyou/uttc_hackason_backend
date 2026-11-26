@@ -75,7 +75,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []domain.Category{}
 	for rows.Next() {
 		var c domain.Category
@@ -88,6 +88,16 @@ func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
 }
 
 // ---- items ----
+
+const (
+	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(im.url, ''), i.like_count, i.created_at
+FROM items i
+LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
+WHERE `
+	listItemsTail = `
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT ?`
+)
 
 // ListItems は一覧を1本の SQL で返す（サムネイルは JOIN で取得し、N+1 にしない）。
 func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.ItemSummary, error) {
@@ -120,17 +130,12 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 	args = append(args, f.Limit)
 
 	// where の各要素は上で定義した固定文字列だけ。利用者の入力は args（プレースホルダ）でのみ渡る。
-	q := `SELECT i.id, i.title, i.price, i.status, COALESCE(im.url, ''), i.like_count, i.created_at
-FROM items i
-LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
-WHERE ` + strings.Join(where, " AND ") + `
-ORDER BY i.created_at DESC, i.id DESC
-LIMIT ?`
+	q := listItemsHead + strings.Join(where, " AND ") + listItemsTail //nolint:gosec // 連結するのは固定文字列のみ
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]domain.ItemSummary, 0, f.Limit)
 	for rows.Next() {
 		var it domain.ItemSummary
@@ -155,7 +160,7 @@ campus, course_code, like_count, created_at, updated_at FROM items WHERE id = ?`
 	if err != nil {
 		return domain.Item{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	it.Images = []string{}
 	for rows.Next() {
 		var u string

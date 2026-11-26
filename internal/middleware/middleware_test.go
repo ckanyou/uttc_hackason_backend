@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http/httptest"
 	"strconv"
 	"testing"
@@ -43,7 +44,7 @@ func TestRateLimiterBoundedKeys(t *testing.T) {
 }
 
 func TestClientIP(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
+	r := httptest.NewRequestWithContext(context.Background(), "GET", "/", nil)
 	r.RemoteAddr = "10.0.0.1:1234"
 	r.Header.Set("X-Forwarded-For", "6.6.6.6, 203.0.113.9") // 先頭は偽装可能、末尾がプロキシが付けた実IP
 	if got := ClientIP(r, true); got != "203.0.113.9" {

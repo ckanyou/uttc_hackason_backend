@@ -15,10 +15,9 @@ func NewID() string { return newIDAt(time.Now()) }
 
 func newIDAt(t time.Time) string {
 	var b [16]byte
-	ms := uint64(t.UnixMilli())
-	b[0] = byte(ms >> 40)
-	b[1] = byte(ms >> 32)
-	binary.BigEndian.PutUint32(b[2:6], uint32(ms))
+	var ts [8]byte
+	binary.BigEndian.PutUint64(ts[:], uint64(t.UnixMilli()))
+	copy(b[0:6], ts[2:8]) // 下位48bit = ミリ秒時刻
 	if _, err := rand.Read(b[6:]); err != nil {
 		panic("crypto/rand failed: " + err.Error())
 	}
@@ -45,7 +44,9 @@ func IsValidID(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z') || c == 'I' || c == 'L' || c == 'O' || c == 'U' {
+		isDigit := c >= '0' && c <= '9'
+		isUpper := c >= 'A' && c <= 'Z'
+		if !isDigit && !isUpper || c == 'I' || c == 'L' || c == 'O' || c == 'U' {
 			return false
 		}
 	}

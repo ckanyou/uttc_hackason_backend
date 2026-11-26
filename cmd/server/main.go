@@ -87,7 +87,7 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return fmt.Errorf("open db: %w", err)
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 		mysql.ConfigurePool(db)
 		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err = db.PingContext(pctx)

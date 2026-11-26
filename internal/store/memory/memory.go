@@ -88,8 +88,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MinPrice > 0 && it.Price < f.MinPrice:
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.Query != "" && !strings.Contains(it.Title+" "+it.Description, f.Query):
-		case f.Cursor != nil && !(it.CreatedAt.Before(f.Cursor.CreatedAt) ||
-			it.CreatedAt.Equal(f.Cursor.CreatedAt) && it.ID < f.Cursor.ID):
+		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:
 			out = append(out, summarize(it))
 		}
@@ -98,6 +97,14 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		}
 	}
 	return out, nil
+}
+
+// beforeCursor は (created_at, id) の並びでカーソルより後ろ（次のページ側）にあるか。
+func beforeCursor(it domain.Item, c *usecase.Cursor) bool {
+	if it.CreatedAt.Equal(c.CreatedAt) {
+		return it.ID < c.ID
+	}
+	return it.CreatedAt.Before(c.CreatedAt)
 }
 
 func summarize(it domain.Item) domain.ItemSummary {

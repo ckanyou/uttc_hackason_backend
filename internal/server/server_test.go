@@ -40,14 +40,20 @@ func newServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func do(t *testing.T, srv *httptest.Server, method, path, token string, body any, hdr map[string]string) (*http.Response, []byte) {
+// result は応答のうちテストで見る部分。*http.Response を返さないので本文の閉じ忘れが起きない。
+type result struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func do(t *testing.T, srv *httptest.Server, method, path, token string, body any, hdr map[string]string) (result, []byte) {
 	t.Helper()
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, _ := http.NewRequest(method, srv.URL+path, rd)
+	req, _ := http.NewRequestWithContext(context.Background(), method, srv.URL+path, rd)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -61,9 +67,9 @@ func do(t *testing.T, srv *httptest.Server, method, path, token string, body any
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
-	return resp, b
+	return result{StatusCode: resp.StatusCode, Header: resp.Header}, b
 }
 
 func register(t *testing.T, srv *httptest.Server, tok string) {
@@ -150,11 +156,14 @@ func TestAuthAndAuthorization(t *testing.T) {
 
 func TestStrictJSON(t *testing.T) {
 	srv := newServer(t)
-	req, _ := http.NewRequest("POST", srv.URL+"/api/v1/users/me", strings.NewReader(`{"nickname":"a"}`))
+	req, _ := http.NewRequestWithContext(context.Background(), "POST", srv.URL+"/api/v1/users/me", strings.NewReader(`{"nickname":"a"}`))
 	req.Header.Set("Authorization", "Bearer dev:x")
 	req.Header.Set("Content-Type", "text/plain") // フォーム送信を装った CSRF 的なリクエスト
-	resp, _ := srv.Client().Do(req)
-	resp.Body.Close()
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
 	if resp.StatusCode != 415 {
 		t.Fatalf("non-JSON content type must be rejected, got %d", resp.StatusCode)
 	}
