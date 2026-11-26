@@ -1,0 +1,265 @@
+// Package mysql は usecase.Store の MySQL 実装。
+//
+// SQL はすべてプレースホルダ（?）で値を渡し、文字列連結で値を埋め込まない（SQL インジェクション対策）。
+// ドライバ（github.com/go-sql-driver/mysql）の登録は cmd/server で行い、このパッケージは database/sql だけに依存する。
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
+)
+
+type Store struct{ db *sql.DB }
+
+func New(db *sql.DB) *Store { return &Store{db: db} }
+
+// ConfigurePool は接続プールに上限を設ける（長時間動かしても接続が増え続けない）。
+func ConfigurePool(db *sql.DB) {
+	db.SetMaxOpenConns(20)
+	db.SetMaxIdleConns(20)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
+}
+
+// isDuplicate は MySQL の重複キーエラー（1062）か判定する。
+// ドライバ型に依存しないよう文字列で判定している（ドライバのエラー文は "Error 1062 (23000): ..."）。
+func isDuplicate(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Error 1062")
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+// ---- users ----
+
+func (s *Store) CreateUser(ctx context.Context, u domain.User) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO users (id, firebase_uid, nickname, avatar_url, campus, bio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.FirebaseUID, u.Nickname, u.AvatarURL, u.Campus, u.Bio, u.CreatedAt)
+	if isDuplicate(err) {
+		return domain.ErrConflict
+	}
+	return err
+}
+
+const userCols = `id, firebase_uid, nickname, avatar_url, campus, bio, created_at`
+
+func scanUser(row *sql.Row) (domain.User, error) {
+	var u domain.User
+	err := row.Scan(&u.ID, &u.FirebaseUID, &u.Nickname, &u.AvatarURL, &u.Campus, &u.Bio, &u.CreatedAt)
+	return u, notFound(err)
+}
+
+func (s *Store) UserByFirebaseUID(ctx context.Context, fuid string) (domain.User, error) {
+	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE firebase_uid = ?`, fuid))
+}
+
+func (s *Store) UserByID(ctx context.Context, id string) (domain.User, error) {
+	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, id))
+}
+
+// ---- categories ----
+
+func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(parent_id, ''), name, sort_order FROM categories ORDER BY sort_order, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []domain.Category{}
+	for rows.Next() {
+		var c domain.Category
+		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ---- items ----
+
+const (
+	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(im.url, ''), i.like_count, i.created_at
+FROM items i
+LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
+WHERE `
+	listItemsTail = `
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT ?`
+)
+
+// ListItems は一覧を1本の SQL で返す（サムネイルは JOIN で取得し、N+1 にしない）。
+func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.ItemSummary, error) {
+	where := []string{"i.status IN ('on_sale', 'trading', 'sold')"}
+	args := []any{}
+	if f.Query != "" {
+		where = append(where, "MATCH(i.title, i.description) AGAINST (?)")
+		args = append(args, f.Query)
+	}
+	if f.CategoryID != "" {
+		where = append(where, "i.category_id = ?")
+		args = append(args, f.CategoryID)
+	}
+	if f.Campus != "" {
+		where = append(where, "i.campus = ?")
+		args = append(args, f.Campus)
+	}
+	if f.MinPrice > 0 {
+		where = append(where, "i.price >= ?")
+		args = append(args, f.MinPrice)
+	}
+	if f.MaxPrice > 0 {
+		where = append(where, "i.price <= ?")
+		args = append(args, f.MaxPrice)
+	}
+	if f.Cursor != nil {
+		where = append(where, "(i.created_at, i.id) < (?, ?)")
+		args = append(args, f.Cursor.CreatedAt, f.Cursor.ID)
+	}
+	args = append(args, f.Limit)
+
+	// where の各要素は上で定義した固定文字列だけ。利用者の入力は args（プレースホルダ）でのみ渡る。
+	q := listItemsHead + strings.Join(where, " AND ") + listItemsTail //nolint:gosec // 連結するのは固定文字列のみ
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.ItemSummary, 0, f.Limit)
+	for rows.Next() {
+		var it domain.ItemSummary
+		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetItem(ctx context.Context, id string) (domain.Item, error) {
+	var it domain.Item
+	err := s.db.QueryRowContext(ctx, `SELECT id, seller_id, category_id, title, description, price, item_condition, status,
+campus, course_code, like_count, created_at, updated_at FROM items WHERE id = ?`, id).
+		Scan(&it.ID, &it.SellerID, &it.CategoryID, &it.Title, &it.Description, &it.Price, &it.Condition, &it.Status,
+			&it.Campus, &it.CourseCode, &it.LikeCount, &it.CreatedAt, &it.UpdatedAt)
+	if err != nil {
+		return domain.Item{}, notFound(err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT url FROM item_images WHERE item_id = ? ORDER BY position`, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	it.Images = []string{}
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return domain.Item{}, err
+		}
+		it.Images = append(it.Images, u)
+	}
+	return it, rows.Err()
+}
+
+func (s *Store) CreateItem(ctx context.Context, it domain.Item) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO items (id, seller_id, category_id, title, description, price, item_condition,
+status, campus, course_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			it.ID, it.SellerID, it.CategoryID, it.Title, it.Description, it.Price, it.Condition,
+			it.Status, it.Campus, it.CourseCode, it.CreatedAt, it.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		for i, u := range it.Images {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, i, u); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ---- transactions ----
+
+func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Transaction, error) {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var status domain.ItemStatus
+		// FOR UPDATE で商品行をロックし、同時購入を直列化する。
+		err := tx.QueryRowContext(ctx, `SELECT seller_id, price, status FROM items WHERE id = ? FOR UPDATE`, t.ItemID).
+			Scan(&t.SellerID, &t.Price, &status)
+		if err != nil {
+			return notFound(err)
+		}
+		switch {
+		case status == domain.ItemDraft || status == domain.ItemHidden:
+			return domain.ErrNotFound
+		case t.SellerID == t.BuyerID:
+			return domain.ErrForbidden
+		case status != domain.ItemOnSale:
+			return domain.ErrConflict
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO transactions (id, item_id, buyer_id, seller_id, price, status, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price, t.Status, t.CreatedAt, t.UpdatedAt)
+		if isDuplicate(err) {
+			return domain.ErrConflict // UNIQUE(active_item_id) が最後の砦
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE items SET status = 'trading', updated_at = ? WHERE id = ?`, t.UpdatedAt, t.ItemID)
+		return err
+	})
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	return t, nil
+}
+
+func (s *Store) GetTransaction(ctx context.Context, id string) (domain.Transaction, error) {
+	var t domain.Transaction
+	err := s.db.QueryRowContext(ctx, `SELECT id, item_id, buyer_id, seller_id, price, status, created_at, updated_at
+FROM transactions WHERE id = ?`, id).
+		Scan(&t.ID, &t.ItemID, &t.BuyerID, &t.SellerID, &t.Price, &t.Status, &t.CreatedAt, &t.UpdatedAt)
+	return t, notFound(err)
+}
+
+func (s *Store) UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		now := time.Now().UTC()
+		res, err := tx.ExecContext(ctx, `UPDATE transactions SET status = ?, updated_at = ? WHERE id = ? AND status = ?`, to, now, id, from)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return domain.ErrConflict // 他の操作が先に状態を変えた
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE items SET status = ?, updated_at = ? WHERE id = (SELECT item_id FROM transactions WHERE id = ?)`,
+			item, now, id)
+		return err
+	})
+}
+
+func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}

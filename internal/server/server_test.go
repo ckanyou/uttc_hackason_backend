@@ -1,0 +1,257 @@
+package server_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/server"
+	"github.com/ckanyou/uttc_hackason_backend/internal/store/memory"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
+)
+
+const origin = "https://uttc.example"
+
+var catID = domain.NewID()
+
+func newServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	st := memory.New([]domain.Category{{ID: catID, Name: "教科書"}})
+	svc := usecase.NewService(st, func(s string) bool { return strings.HasPrefix(s, "https://img.test/") })
+	h := server.Handler(ctx, server.Options{
+		Service: svc, Verifier: auth.DevVerifier{},
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AllowedOrigins: []string{origin, "https://front-*.vercel.app"},
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// result は応答のうちテストで見る部分。*http.Response を返さないので本文の閉じ忘れが起きない。
+type result struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func do(t *testing.T, srv *httptest.Server, method, path, token string, body any, hdr map[string]string) (result, []byte) {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequestWithContext(context.Background(), method, srv.URL+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return result{StatusCode: resp.StatusCode, Header: resp.Header}, b
+}
+
+func register(t *testing.T, srv *httptest.Server, tok string) {
+	t.Helper()
+	if resp, b := do(t, srv, "POST", "/api/v1/users/me", tok, map[string]string{"nickname": "taro"}, nil); resp.StatusCode != 200 {
+		t.Fatalf("register: %d %s", resp.StatusCode, b)
+	}
+}
+
+func createItem(t *testing.T, srv *httptest.Server, tok string) string {
+	t.Helper()
+	resp, b := do(t, srv, "POST", "/api/v1/items", tok, map[string]any{
+		"categoryId": catID, "title": "微積分の教科書", "price": 1000, "condition": "good",
+		"images": []string{"https://img.test/a.webp"},
+	}, nil)
+	if resp.StatusCode != 201 {
+		t.Fatalf("create: %d %s", resp.StatusCode, b)
+	}
+	var it domain.Item
+	_ = json.Unmarshal(b, &it)
+	return it.ID
+}
+
+func TestHappyPath(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	id := createItem(t, srv, "dev:seller")
+
+	resp, b := do(t, srv, "GET", "/api/v1/items", "", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), id) {
+		t.Fatalf("list: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", nil, nil); resp.StatusCode != 201 {
+		t.Fatalf("purchase: %d %s", resp.StatusCode, b)
+	}
+	if resp, _ := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", nil, nil); resp.StatusCode != 409 {
+		t.Fatalf("second purchase must be 409, got %d", resp.StatusCode)
+	}
+}
+
+// 配列は空でも null ではなく [] で返す（フロントが配列として扱えるように）。
+func TestEmptyArraysAreNotNull(t *testing.T) {
+	srv := newServer(t)
+	resp, b := do(t, srv, "GET", "/api/v1/items", "", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"items":[]`) {
+		t.Fatalf("empty list must be [], got %s", b)
+	}
+	register(t, srv, "dev:seller")
+	id := createItem(t, srv, "dev:seller")
+	_, b = do(t, srv, "GET", "/api/v1/items/"+id, "", nil, nil)
+	if strings.Contains(string(b), "null") {
+		t.Fatalf("detail must not contain null: %s", b)
+	}
+}
+
+func TestAuthAndAuthorization(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	id := createItem(t, srv, "dev:seller")
+
+	cases := []struct {
+		name, method, path, token string
+		want                      int
+	}{
+		{"no token", "POST", "/api/v1/items/" + id + "/purchase", "", 401},
+		{"bad token", "POST", "/api/v1/items/" + id + "/purchase", "forged", 401},
+		{"not registered", "POST", "/api/v1/items/" + id + "/purchase", "dev:newbie", 403},
+		{"own item", "POST", "/api/v1/items/" + id + "/purchase", "dev:seller", 403},
+		{"me without token", "GET", "/api/v1/users/me", "", 401},
+		{"unknown item", "GET", "/api/v1/items/" + domain.NewID(), "", 404},
+		{"malformed id", "GET", "/api/v1/items/' OR 1=1 --", "", 404},
+		{"unknown action", "POST", "/api/v1/transactions/" + domain.NewID() + "/steal", "dev:seller", 404},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resp, b := do(t, srv, c.method, strings.ReplaceAll(c.path, " ", "%20"), c.token, nil, nil)
+			if resp.StatusCode != c.want {
+				t.Fatalf("got %d want %d: %s", resp.StatusCode, c.want, b)
+			}
+		})
+	}
+}
+
+func TestStrictJSON(t *testing.T) {
+	srv := newServer(t)
+	req, _ := http.NewRequestWithContext(context.Background(), "POST", srv.URL+"/api/v1/users/me", strings.NewReader(`{"nickname":"a"}`))
+	req.Header.Set("Authorization", "Bearer dev:x")
+	req.Header.Set("Content-Type", "text/plain") // フォーム送信を装った CSRF 的なリクエスト
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 415 {
+		t.Fatalf("non-JSON content type must be rejected, got %d", resp.StatusCode)
+	}
+	if resp, _ := do(t, srv, "POST", "/api/v1/users/me", "dev:x", map[string]any{"nickname": "a", "isAdmin": true}, nil); resp.StatusCode != 400 {
+		t.Fatalf("unknown fields must be rejected, got %d", resp.StatusCode)
+	}
+	huge := map[string]string{"nickname": strings.Repeat("a", 2<<20)}
+	if resp, _ := do(t, srv, "POST", "/api/v1/users/me", "dev:x", huge, nil); resp.StatusCode != 413 {
+		t.Fatalf("huge body must be rejected, got %d", resp.StatusCode)
+	}
+}
+
+func TestSecurityHeadersAndCORS(t *testing.T) {
+	srv := newServer(t)
+	resp, _ := do(t, srv, "GET", "/api/v1/categories", "", nil, map[string]string{"Origin": origin})
+	for k, v := range map[string]string{
+		"X-Content-Type-Options":      "nosniff",
+		"X-Frame-Options":             "DENY",
+		"Access-Control-Allow-Origin": origin,
+	} {
+		if got := resp.Header.Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	if resp.Header.Get("Server-Timing") == "" {
+		t.Error("Server-Timing missing")
+	}
+
+	pre := map[string]string{"Origin": "https://front-abc-123.vercel.app", "Access-Control-Request-Method": "POST"}
+	resp, _ = do(t, srv, "OPTIONS", "/api/v1/items", "", nil, pre)
+	if resp.StatusCode != 204 || resp.Header.Get("Access-Control-Max-Age") != "7200" {
+		t.Fatalf("preview origin preflight: %d", resp.StatusCode)
+	}
+	for _, evil := range []string{"https://evil.example", "https://front-a.b.vercel.app", "https://front-.vercel.app.evil.com"} {
+		resp, _ = do(t, srv, "OPTIONS", "/api/v1/items", "", nil, map[string]string{"Origin": evil, "Access-Control-Request-Method": "POST"})
+		if resp.StatusCode != 403 || resp.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s must be rejected (got %d)", evil, resp.StatusCode)
+		}
+	}
+}
+
+func TestETagAndGzip(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	for i := 0; i < 8; i++ { // 書き込み制限（瞬間10回）以内
+		createItem(t, srv, "dev:seller")
+	}
+	resp, _ := do(t, srv, "GET", "/api/v1/items", "", nil, map[string]string{"Accept-Encoding": "gzip"})
+	if resp.Header.Get("Content-Encoding") != "gzip" {
+		t.Error("large list should be gzipped")
+	}
+	etag := resp.Header.Get("ETag")
+	resp, b := do(t, srv, "GET", "/api/v1/items", "", nil, map[string]string{"If-None-Match": etag})
+	if resp.StatusCode != 304 || len(b) != 0 {
+		t.Fatalf("want 304 with empty body, got %d (%d bytes)", resp.StatusCode, len(b))
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	srv := newServer(t)
+	got429 := false
+	for i := 0; i < 100; i++ {
+		if resp, _ := do(t, srv, "GET", "/healthz", "", nil, nil); resp.StatusCode == 429 {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatal("rate limit never triggered")
+	}
+}
+
+// サーバーを止めたあと goroutine が残らないこと（何度リクエストしても溜まらない）。
+func TestNoGoroutineLeak(t *testing.T) {
+	before := runtime.NumGoroutine()
+	func() {
+		srv := newServer(t)
+		for i := 0; i < 30; i++ {
+			do(t, srv, "GET", "/api/v1/categories", "", nil, nil)
+		}
+		srv.Close()
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= before+2 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("goroutines: before %d, after %d", before, runtime.NumGoroutine())
+}

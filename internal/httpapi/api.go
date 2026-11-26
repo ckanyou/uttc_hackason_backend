@@ -1,0 +1,283 @@
+// Package httpapi は HTTP の入出力（ルーティング・検証・応答）を担当する。業務判断は usecase に任せる。
+package httpapi
+
+import (
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
+)
+
+type API struct {
+	svc         *usecase.Service
+	log         *slog.Logger
+	writeLimits *middleware.RateLimiter
+}
+
+func New(svc *usecase.Service, log *slog.Logger, writeLimits *middleware.RateLimiter) *API {
+	return &API{svc: svc, log: log, writeLimits: writeLimits}
+}
+
+// Routes は全エンドポイント。Go 1.22 以降の ServeMux のメソッド・パス変数を使う。
+func (a *API) Routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	// 書き込みはログインユーザー単位で制限する（未ログインはどのみちハンドラが 401 を返す）。
+	write := func(h http.HandlerFunc) http.Handler {
+		limited := middleware.RateLimit(a.writeLimits, false)(h)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := middleware.FirebaseUID(r.Context()); ok {
+				limited.ServeHTTP(w, r)
+				return
+			}
+			h(w, r)
+		})
+	}
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	mux.HandleFunc("GET /api/v1/categories", a.listCategories)
+	mux.HandleFunc("GET /api/v1/items", a.listItems)
+	mux.HandleFunc("GET /api/v1/items/{id}", a.getItem)
+	mux.Handle("POST /api/v1/items", write(a.createItem))
+	mux.Handle("POST /api/v1/items/{id}/purchase", write(a.purchase))
+
+	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
+	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
+	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
+
+	mux.HandleFunc("GET /api/v1/transactions/{id}", a.getTransaction)
+	mux.Handle("POST /api/v1/transactions/{id}/{action}", write(a.actTransaction))
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusNotFound, errorBody{Error: "not found"}, private)
+	})
+	return mux
+}
+
+// currentUser はログイン済みかつ登録済みのユーザーを返す。
+func (a *API) currentUser(r *http.Request) (domain.User, error) {
+	uid, ok := middleware.FirebaseUID(r.Context())
+	if !ok {
+		return domain.User{}, domain.ErrUnauthorized
+	}
+	u, err := a.svc.CurrentUser(r.Context(), uid)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.User{}, errNotRegistered
+	}
+	return u, err
+}
+
+// ---- categories / items ----
+
+func (a *API) listCategories(w http.ResponseWriter, r *http.Request) {
+	cs, err := a.svc.Categories(r.Context())
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"categories": cs}, public1h)
+}
+
+type itemsResponse struct {
+	Items      []domain.ItemSummary `json:"items"`
+	NextCursor string               `json:"nextCursor,omitempty"`
+}
+
+func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := usecase.ItemFilter{
+		Query:      strings.TrimSpace(q.Get("q")),
+		CategoryID: q.Get("category"),
+		Campus:     q.Get("campus"),
+		MinPrice:   atoi(q.Get("min")),
+		MaxPrice:   atoi(q.Get("max")),
+		Limit:      atoi(q.Get("limit")),
+	}
+	if len([]rune(f.Query)) > 100 {
+		a.writeError(w, r, errBadRequest)
+		return
+	}
+	if c := q.Get("cursor"); c != "" {
+		cur, err := decodeCursor(c)
+		if err != nil {
+			a.writeError(w, r, errBadRequest)
+			return
+		}
+		f.Cursor = cur
+	}
+	items, err := a.svc.ListItems(r.Context(), f)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	resp := itemsResponse{Items: items}
+	limit := f.Limit
+	if limit <= 0 || limit > 60 {
+		limit = 30
+	}
+	if len(items) == limit {
+		last := items[len(items)-1]
+		resp.NextCursor = encodeCursor(usecase.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
+	}
+	writeJSON(w, r, http.StatusOK, resp, noCache)
+}
+
+func (a *API) getItem(w http.ResponseWriter, r *http.Request) {
+	it, err := a.svc.GetItem(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, it, noCache)
+}
+
+func (a *API) createItem(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var in domain.NewItemInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	it, err := a.svc.CreateItem(r.Context(), u, in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, it, private)
+}
+
+func (a *API) purchase(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	tx, err := a.svc.Purchase(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, tx, private)
+}
+
+// ---- users ----
+
+func (a *API) getMe(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, u, private)
+}
+
+func (a *API) registerMe(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.FirebaseUID(r.Context())
+	if !ok {
+		a.writeError(w, r, domain.ErrUnauthorized)
+		return
+	}
+	var in domain.RegisterInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	u, err := a.svc.Register(r.Context(), uid, in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, u, private)
+}
+
+func (a *API) getUser(w http.ResponseWriter, r *http.Request) {
+	u, err := a.svc.User(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, u, noCache)
+}
+
+// ---- transactions ----
+
+func (a *API) getTransaction(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	tx, err := a.svc.Transaction(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, tx, private)
+}
+
+var actions = map[string]domain.TxAction{
+	"handover": domain.ActHandover, "review": domain.ActReview, "cancel": domain.ActCancel,
+}
+
+func (a *API) actTransaction(w http.ResponseWriter, r *http.Request) {
+	act, ok := actions[r.PathValue("action")]
+	if !ok {
+		a.writeError(w, r, domain.ErrNotFound)
+		return
+	}
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	tx, err := a.svc.Act(r.Context(), u, r.PathValue("id"), act)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, tx, private)
+}
+
+// ---- helpers ----
+
+func atoi(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func encodeCursor(c usecase.Cursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.CreatedAt.UnixMicro(), 10) + "|" + c.ID))
+}
+
+func decodeCursor(s string) (*usecase.Cursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	ts, id, ok := strings.Cut(string(b), "|")
+	if !ok || !domain.IsValidID(id) {
+		return nil, errBadRequest
+	}
+	us, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	return &usecase.Cursor{CreatedAt: time.UnixMicro(us).UTC(), ID: id}, nil
+}

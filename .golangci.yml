@@ -1,0 +1,18 @@
+version: "2"
+linters:
+  enable:
+    - gosec # セキュリティ（SQL組み立て・弱い乱数・ファイル権限など）
+    - bodyclose # HTTP レスポンスの閉じ忘れ（リーク）
+    - sqlclosecheck # rows の閉じ忘れ（接続リーク）
+    - rowserrcheck
+    - noctx # context なしの HTTP リクエスト（タイムアウトできない）
+    - errorlint
+    - misspell
+  settings:
+    gosec:
+      excludes:
+        - G104 # errcheck と重複
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec]

@@ -1,0 +1,12 @@
+DROP TABLE IF EXISTS perf_events;
+DROP TABLE IF EXISTS ai_assessments;
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS reviews;
+DROP TABLE IF EXISTS transaction_messages;
+DROP TABLE IF EXISTS transactions;
+DROP TABLE IF EXISTS comments;
+DROP TABLE IF EXISTS likes;
+DROP TABLE IF EXISTS item_images;
+DROP TABLE IF EXISTS items;
+DROP TABLE IF EXISTS categories;
+DROP TABLE IF EXISTS users;

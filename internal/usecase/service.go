@@ -1,0 +1,201 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/cache"
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+)
+
+const (
+	defaultLimit = 30
+	maxLimit     = 60
+)
+
+type Service struct {
+	store      Store
+	isOwnImage domain.ImageURLChecker
+	now        func() time.Time
+
+	// 速さのためのプロセス内キャッシュ（件数上限付き）。
+	categories *cache.TTL[string, []domain.Category]
+	firstPage  *cache.TTL[string, []domain.ItemSummary]
+	userByUID  *cache.TTL[string, domain.User]
+}
+
+func NewService(store Store, isOwnImage domain.ImageURLChecker) *Service {
+	return &Service{
+		store:      store,
+		isOwnImage: isOwnImage,
+		// DB の DATETIME(6) に合わせてマイクロ秒に丸める（カーソルの比較がずれないように）。
+		now:        func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		categories: cache.NewTTL[string, []domain.Category](time.Hour, 1),
+		firstPage:  cache.NewTTL[string, []domain.ItemSummary](10*time.Second, 1),
+		userByUID:  cache.NewTTL[string, domain.User](5*time.Minute, 10_000),
+	}
+}
+
+// ---- ユーザー ----
+
+// CurrentUser は Firebase UID から登録済みユーザーを引く。未登録なら domain.ErrNotFound。
+func (s *Service) CurrentUser(ctx context.Context, firebaseUID string) (domain.User, error) {
+	if u, ok := s.userByUID.Get(firebaseUID); ok {
+		return u, nil
+	}
+	u, err := s.store.UserByFirebaseUID(ctx, firebaseUID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	s.userByUID.Set(firebaseUID, u)
+	return u, nil
+}
+
+// Register は初回ログイン時のユーザー作成。登録済みなら既存ユーザーを返す（何度呼んでも安全）。
+func (s *Service) Register(ctx context.Context, firebaseUID string, in domain.RegisterInput) (domain.User, error) {
+	if u, err := s.CurrentUser(ctx, firebaseUID); err == nil {
+		return u, nil
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return domain.User{}, err
+	}
+	if err := in.Validate(); err != nil {
+		return domain.User{}, err
+	}
+	u := domain.User{ID: domain.NewID(), FirebaseUID: firebaseUID, Nickname: in.Nickname, Campus: in.Campus, CreatedAt: s.now().UTC()}
+	if err := s.store.CreateUser(ctx, u); err != nil {
+		if errors.Is(err, domain.ErrConflict) { // 同時に2回呼ばれた場合
+			return s.store.UserByFirebaseUID(ctx, firebaseUID)
+		}
+		return domain.User{}, err
+	}
+	return u, nil
+}
+
+func (s *Service) User(ctx context.Context, id string) (domain.User, error) {
+	if !domain.IsValidID(id) {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return s.store.UserByID(ctx, id)
+}
+
+// ---- 商品 ----
+
+func (s *Service) Categories(ctx context.Context) ([]domain.Category, error) {
+	if c, ok := s.categories.Get(""); ok {
+		return c, nil
+	}
+	c, err := s.store.ListCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.categories.Set("", c)
+	return c, nil
+}
+
+func (s *Service) ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSummary, error) {
+	if f.Limit <= 0 || f.Limit > maxLimit {
+		f.Limit = defaultLimit
+	}
+	if f.CategoryID != "" && !domain.IsValidID(f.CategoryID) {
+		return []domain.ItemSummary{}, nil
+	}
+	// トップページ（条件なしの1ページ目）は最も叩かれるので10秒キャッシュ。
+	plain := f == ItemFilter{Limit: defaultLimit}
+	if plain {
+		if v, ok := s.firstPage.Get(""); ok {
+			return v, nil
+		}
+	}
+	items, err := s.store.ListItems(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if plain {
+		s.firstPage.Set("", items)
+	}
+	return items, nil
+}
+
+func (s *Service) GetItem(ctx context.Context, id string) (domain.Item, error) {
+	if !domain.IsValidID(id) {
+		return domain.Item{}, domain.ErrNotFound
+	}
+	it, err := s.store.GetItem(ctx, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	if it.Status == domain.ItemDraft || it.Status == domain.ItemHidden {
+		return domain.Item{}, domain.ErrNotFound
+	}
+	return it, nil
+}
+
+func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.NewItemInput) (domain.Item, error) {
+	if err := in.Validate(s.isOwnImage); err != nil {
+		return domain.Item{}, err
+	}
+	now := s.now().UTC()
+	it := domain.Item{
+		ID: domain.NewID(), SellerID: seller.ID, CategoryID: in.CategoryID,
+		Title: in.Title, Description: in.Description, Price: in.Price, Condition: in.Condition,
+		Status: domain.ItemOnSale, Campus: in.Campus, CourseCode: in.CourseCode,
+		Images: in.Images, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.store.CreateItem(ctx, it); err != nil {
+		return domain.Item{}, err
+	}
+	s.firstPage.Clear()
+	return it, nil
+}
+
+// ---- 取引 ----
+
+func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string) (domain.Transaction, error) {
+	if !domain.IsValidID(itemID) {
+		return domain.Transaction{}, domain.ErrNotFound
+	}
+	now := s.now().UTC()
+	tx, err := s.store.Purchase(ctx, domain.Transaction{
+		ID: domain.NewID(), ItemID: itemID, BuyerID: buyer.ID,
+		Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	s.firstPage.Clear()
+	return tx, nil
+}
+
+// Transaction は当事者だけが見られる。他人には存在自体を隠す（404）。
+func (s *Service) Transaction(ctx context.Context, user domain.User, id string) (domain.Transaction, error) {
+	if !domain.IsValidID(id) {
+		return domain.Transaction{}, domain.ErrNotFound
+	}
+	tx, err := s.store.GetTransaction(ctx, id)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if _, err := tx.RoleOf(user.ID); err != nil {
+		return domain.Transaction{}, domain.ErrNotFound
+	}
+	return tx, nil
+}
+
+func (s *Service) Act(ctx context.Context, user domain.User, id string, action domain.TxAction) (domain.Transaction, error) {
+	tx, err := s.Transaction(ctx, user, id)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	role, _ := tx.RoleOf(user.ID)
+	next, err := domain.NextStatus(tx.Status, action, role)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if err := s.store.UpdateTransactionStatus(ctx, tx.ID, tx.Status, next, domain.ItemStatusAfter(next)); err != nil {
+		return domain.Transaction{}, err
+	}
+	tx.Status, tx.UpdatedAt = next, s.now().UTC()
+	s.firstPage.Clear()
+	return tx, nil
+}
