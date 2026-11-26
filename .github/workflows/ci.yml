@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 10 # 暴走して無料枠の Actions 時間を使い切らないように
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: go.sum が最新か
@@ -43,7 +43,7 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Apply migrations
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 10 # 暴走して無料枠の Actions 時間を使い切らないように
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@v8
