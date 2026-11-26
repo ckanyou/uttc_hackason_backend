@@ -77,7 +77,7 @@ db/migrations/         スキーマ（golang-migrate 形式）
 | 外部画像の埋め込み | 自分の Storage バケットの URL だけ許可 | `internal/domain` |
 | 情報漏えい | エラーの中身を返さない、ログにトークン・クエリを出さない | — |
 
-CI では golangci-lint（gosec）、govulncheck、CodeQL、gitleaks も実行します。
+CI では golangci-lint（gosec）、govulncheck、gitleaks も実行します（CodeQL は非公開リポジトリでは有料機能のため外しています）。
 
 ## デプロイ設定（Cloud Run）
 

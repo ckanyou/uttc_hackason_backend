@@ -22,6 +22,7 @@ jobs:
   deploy:
     if: ${{ vars.GCP_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # 暴走して無料枠の Actions 時間を使い切らないように
     steps:
       - uses: actions/checkout@v4
 
