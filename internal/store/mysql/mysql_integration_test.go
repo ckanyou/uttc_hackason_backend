@@ -334,3 +334,37 @@ func TestJapaneseSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateAndHideItem(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, other := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	it.Title, it.Price, it.Images = "改訂版", 900, []string{"https://img.test/c.webp"}
+	it.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	if err := s.UpdateItem(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetItem(ctx, it.ID)
+	if got.Title != "改訂版" || got.Price != 900 || len(got.Images) != 1 || got.Images[0] != "https://img.test/c.webp" {
+		t.Fatalf("画像は入れ替える: %+v", got)
+	}
+	wrong := it
+	wrong.SellerID = other.ID
+	if err := s.UpdateItem(ctx, wrong); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("本人以外: %v", err)
+	}
+	if err := s.HideItem(ctx, it.ID, other.ID, time.Now()); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("本人以外の取り下げ: %v", err)
+	}
+	if err := s.HideItem(ctx, it.ID, seller.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateItem(ctx, it); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("取り下げ後は直せない: %v", err)
+	}
+	mine, err := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, Limit: 10})
+	if err != nil || len(mine) != 0 {
+		t.Fatalf("取り下げた商品は自分の一覧にも出ない: %+v %v", mine, err)
+	}
+}

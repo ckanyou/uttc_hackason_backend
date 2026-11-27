@@ -149,6 +149,57 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 	return it, nil
 }
 
+// UpdateItem は出品中の商品を、出品者本人だけが直せる（取引中・売り切れは直せない。買った人との約束が変わるため）。
+func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string, in domain.NewItemInput) (domain.Item, error) {
+	it, err := s.ownItem(ctx, seller, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	if err := in.Validate(s.isOwnImage); err != nil {
+		return domain.Item{}, err
+	}
+	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images =
+		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images
+	it.UpdatedAt = s.now().UTC()
+	if err := s.store.UpdateItem(ctx, it); err != nil {
+		return domain.Item{}, err
+	}
+	s.firstPage.Clear()
+	return it, nil
+}
+
+// HideItem は出品を取り下げる（一覧・詳細に出なくなる）。
+func (s *Service) HideItem(ctx context.Context, seller domain.User, id string) error {
+	if _, err := s.ownItem(ctx, seller, id); err != nil {
+		return err
+	}
+	if err := s.store.HideItem(ctx, id, seller.ID, s.now().UTC()); err != nil {
+		return err
+	}
+	s.firstPage.Clear()
+	return nil
+}
+
+// ownItem は本人の出品中の商品。他人の商品は 404 と同じ扱い（他人の商品を操作できるか試せないように）。
+func (s *Service) ownItem(ctx context.Context, seller domain.User, id string) (domain.Item, error) {
+	it, err := s.GetItem(ctx, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	if it.SellerID != seller.ID {
+		return domain.Item{}, domain.ErrNotFound
+	}
+	if it.Status != domain.ItemOnSale {
+		return domain.Item{}, domain.ErrConflict
+	}
+	return it, nil
+}
+
+// MyItems は自分の出品（出品中・取引中・売り切れ。取り下げたものは除く）。
+func (s *Service) MyItems(ctx context.Context, u domain.User) ([]domain.ItemSummary, error) {
+	return s.store.ListItems(ctx, ItemFilter{SellerID: u.ID, Limit: maxLimit})
+}
+
 // ---- 取引 ----
 
 func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string) (domain.Transaction, error) {
