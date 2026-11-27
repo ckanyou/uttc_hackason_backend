@@ -312,13 +312,13 @@ func TestJapaneseSearch(t *testing.T) {
 		onSale bool
 		want   []string
 	}{
-		{"線形代数", false, []string{"線形代数の教科書"}},  // 「代数学」は出ない（語の並びで一致）
-		{"代数", false, []string{"代数学入門", "線形代数の教科書"}}, // 新しい順
-		{"本", false, []string{"本棚 3段"}},             // 1文字の語は商品名の LIKE
-		{"book", false, []string{"Python Book"}},       // 大文字小文字を区別しない
-		{"book", true, nil},                            // 売り切れは「販売中のみ」で除く
+		{"線形代数", false, []string{"線形代数の教科書"}},         // 「代数学」は出ない（語の並びで一致）
+		{"代数", false, []string{"代数学入門", "線形代数の教科書"}},  // 新しい順
+		{"本", false, []string{"本棚 3段"}},               // 1文字の語は商品名の LIKE
+		{"book", false, []string{"Python Book"}},      // 大文字小文字を区別しない
+		{"book", true, nil},                           // 売り切れは「販売中のみ」で除く
 		{`"代数`, false, []string{"代数学入門", "線形代数の教科書"}}, // 検索式を壊す記号は除く
-		{"100%", false, nil},                           // LIKE の % は文字として扱う
+		{"100%", false, nil},                          // LIKE の % は文字として扱う
 	}
 	for _, c := range cases {
 		got := search(c.q, c.onSale)
