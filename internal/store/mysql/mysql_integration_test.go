@@ -335,6 +335,24 @@ func TestJapaneseSearch(t *testing.T) {
 	}
 }
 
+func TestPerfEvents(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	name := "ai_qa_hit" // 他のテストと混ざらない名前
+	es := []domain.PerfEvent{{Name: name, Ms: 10, Path: "/", CreatedAt: now.Add(-8 * 24 * time.Hour)}}
+	for i := range 3 {
+		es = append(es, domain.PerfEvent{Name: name, Ms: 100 + i, Path: "/items/$id", CreatedAt: now.Add(time.Duration(i) * time.Millisecond)})
+	}
+	if err := s.InsertPerfEvents(ctx, es); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.PerfValues(ctx, name, now.Add(-7*24*time.Hour), 2)
+	if err != nil || len(got) != 2 || got[0] != 102 || got[1] != 101 {
+		t.Fatalf("期間内を新しい順に limit 件: %v %v", got, err)
+	}
+}
+
 func TestCountBadges(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()

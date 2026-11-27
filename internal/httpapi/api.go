@@ -19,12 +19,17 @@ type API struct {
 	svc         *usecase.Service
 	log         *slog.Logger
 	writeLimits *middleware.RateLimiter
+	perfLimits  *middleware.RateLimiter
 	ai          *AIDeps
+	// TrustProxy は X-Forwarded-For を信じるか（Cloud Run の本番だけ true）。計測の IP ごとの回数制限に使う
+	TrustProxy bool
 }
 
 // New の aiDeps は nil でもよい（AI のエンドポイントが 503 を返す）。
 func New(svc *usecase.Service, log *slog.Logger, writeLimits *middleware.RateLimiter, aiDeps *AIDeps) *API {
-	return &API{svc: svc, log: log, writeLimits: writeLimits, ai: aiDeps}
+	// 計測は1つの IP から瞬間5回、その後は5秒に1回まで（画面を閉じるたびに1回送る想定）
+	perf := middleware.NewRateLimiter(0.2, 5, 100_000)
+	return &API{svc: svc, log: log, writeLimits: writeLimits, perfLimits: perf, ai: aiDeps}
 }
 
 // Routes は全エンドポイント。Go 1.22 以降の ServeMux のメソッド・パス変数を使う。
@@ -58,6 +63,10 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
+
+	// 速さの計測（送るのはログイン不要。集計は誰でも見られる）
+	mux.HandleFunc("POST /api/v1/perf", a.recordPerf)
+	mux.HandleFunc("GET /api/v1/perf/summary", a.perfSummary)
 
 	// DM
 	mux.Handle("POST /api/v1/conversations", write(a.startConversation))
@@ -336,3 +345,6 @@ func decodeCursor(s string) (*usecase.Cursor, error) {
 	}
 	return &usecase.Cursor{CreatedAt: time.UnixMicro(us).UTC(), ID: id}, nil
 }
+
+// PerfLimits は計測の回数制限（server が古いキーを定期的に掃除するため）。
+func (a *API) PerfLimits() *middleware.RateLimiter { return a.perfLimits }
