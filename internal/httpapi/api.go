@@ -67,7 +67,9 @@ func (a *API) Routes() *http.ServeMux {
 	// AI（回数制限は aiDescribe の中で、ユーザーごとに別枠で行う）
 	mux.HandleFunc("POST /api/v1/ai/item-description", a.aiDescribe)
 
+	mux.HandleFunc("GET /api/v1/transactions", a.listTransactions)
 	mux.HandleFunc("GET /api/v1/transactions/{id}", a.getTransaction)
+	mux.Handle("POST /api/v1/transactions/{id}/conversation", write(a.transactionConversation))
 	mux.Handle("POST /api/v1/transactions/{id}/{action}", write(a.actTransaction))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -233,12 +235,12 @@ func (a *API) getTransaction(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	tx, err := a.svc.Transaction(r.Context(), u, r.PathValue("id"))
+	v, err := a.svc.TransactionView(r.Context(), u, r.PathValue("id"))
 	if err != nil {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, tx, private)
+	writeJSON(w, r, http.StatusOK, v, privateRevalidate)
 }
 
 var actions = map[string]domain.TxAction{
@@ -256,12 +258,50 @@ func (a *API) actTransaction(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	tx, err := a.svc.Act(r.Context(), u, r.PathValue("id"), act)
+	// 評価だけは本文（★と一言）を受け取る。他の操作は本文なし
+	var in *domain.ReviewInput
+	if act == domain.ActReview {
+		in = &domain.ReviewInput{}
+		if err := decodeJSON(r, in); err != nil {
+			a.writeError(w, r, err)
+			return
+		}
+	}
+	tx, err := a.svc.Act(r.Context(), u, r.PathValue("id"), act, in)
 	if err != nil {
 		a.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, tx, private)
+}
+
+func (a *API) listTransactions(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	role := map[string]domain.Role{"buying": domain.RoleBuyer, "selling": domain.RoleSeller}[r.URL.Query().Get("role")]
+	ts, err := a.svc.Transactions(r.Context(), u, role)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"transactions": ts}, privateRevalidate)
+}
+
+func (a *API) transactionConversation(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	c, err := a.svc.TransactionConversation(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, c, private)
 }
 
 // ---- helpers ----
