@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
+	"github.com/ckanyou/uttc_hackason_backend/internal/cache"
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
@@ -20,8 +21,11 @@ import (
 type AIDeps struct {
 	Gen ai.Generator
 	// Attrs があれば、説明文と並行してカテゴリ・状態・価格も提案する（nil なら提案しない）
-	Attrs  ai.AttributeSuggester
-	Images *ai.ImageFetcher
+	Attrs ai.AttributeSuggester
+	// QA があれば商品への質問に答える。QACache は答えを覚えておく場所（nil ならここで作らない。server が作る）
+	QA      ai.Answerer
+	QACache *cache.TTL[string, string]
+	Images  *ai.ImageFetcher
 	// Limits は1ユーザーあたりの回数制限。生成は書き込みより高くつくので別枠で厳しくする。
 	Limits *middleware.RateLimiter
 }
