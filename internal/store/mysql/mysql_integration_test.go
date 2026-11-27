@@ -368,3 +368,43 @@ func TestUpdateAndHideItem(t *testing.T) {
 		t.Fatalf("取り下げた商品は自分の一覧にも出ない: %+v %v", mine, err)
 	}
 }
+
+func TestPerfEvents(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	name := "ai_qa_hit" // 他のテストと混ざらない名前
+	es := []domain.PerfEvent{{Name: name, Ms: 10, Path: "/", CreatedAt: now.Add(-8 * 24 * time.Hour)}}
+	for i := range 3 {
+		es = append(es, domain.PerfEvent{Name: name, Ms: 100 + i, Path: "/items/$id", CreatedAt: now.Add(time.Duration(i) * time.Millisecond)})
+	}
+	if err := s.InsertPerfEvents(ctx, es); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.PerfValues(ctx, name, now.Add(-7*24*time.Hour), 2)
+	if err != nil || len(got) != 2 || got[0] != 102 || got[1] != 101 {
+		t.Fatalf("期間内を新しい順に limit 件: %v %v", got, err)
+	}
+}
+
+func TestCountBadges(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	c, _ := s.CreateConversation(ctx, domain.Conversation{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, SellerID: seller.ID, LastMessageAt: now, CreatedAt: now})
+	if err := s.AddMessage(ctx, domain.Message{ID: domain.NewID(), ConversationID: c.ID, SenderID: buyer.ID, Body: "x", CreatedAt: now}, domain.RoleBuyer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.CountBadges(ctx, seller.ID)
+	if err != nil || sb != (domain.Badges{UnreadMessages: 1, MyTurn: 1}) {
+		t.Fatalf("seller: %+v %v", sb, err)
+	}
+	if bb, _ := s.CountBadges(ctx, buyer.ID); bb != (domain.Badges{}) {
+		t.Fatalf("buyer: %+v", bb)
+	}
+}

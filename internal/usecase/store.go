@@ -63,4 +63,10 @@ type Store interface {
 	// ListMessages は古い順に返す。after が空なら最新 limit 件、あればその ID より後のもの。
 	ListMessages(ctx context.Context, conversationID, after string, limit int) ([]domain.Message, error)
 	MarkRead(ctx context.Context, conversationID string, role domain.Role, at time.Time) error
+
+	InsertPerfEvents(ctx context.Context, es []domain.PerfEvent) error
+	// PerfValues は name の計測値を since 以降から新しい順に最大 limit 件返す。
+	PerfValues(ctx context.Context, name string, since time.Time, limit int) ([]int, error)
+	// CountBadges は未読の会話と、自分の番の取引を数える（ヘッダーが数十秒ごとに呼ぶので、索引だけで数える）。
+	CountBadges(ctx context.Context, userID string) (domain.Badges, error)
 }
