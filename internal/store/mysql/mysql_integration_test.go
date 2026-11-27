@@ -167,3 +167,64 @@ func TestListItemsCursorAndSearch(t *testing.T) {
 		t.Fatalf("ngram search: %v %d", err, len(got))
 	}
 }
+
+func TestConversationsAndMessages(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	c, err := s.CreateConversation(ctx, domain.Conversation{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, SellerID: seller.ID, LastMessageAt: now, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 同じ組み合わせは既存のものが返る（UNIQUE(item_id, buyer_id)）
+	again, err := s.CreateConversation(ctx, domain.Conversation{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, SellerID: seller.ID, LastMessageAt: now, CreatedAt: now})
+	if err != nil || again.ID != c.ID {
+		t.Fatalf("again=%v err=%v", again.ID, err)
+	}
+
+	// 同じミリ秒に複数送っても順番が崩れない（created_at, id の順）
+	var ids []string
+	for i := range 5 {
+		m := domain.Message{ID: domain.NewID(), ConversationID: c.ID, SenderID: buyer.ID, Body: "m" + string(rune('0'+i)), CreatedAt: now.Add(time.Duration(i) * time.Microsecond)}
+		if err := s.AddMessage(ctx, m, domain.RoleBuyer); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+	latest, err := s.ListMessages(ctx, c.ID, "", 3)
+	if err != nil || len(latest) != 3 || latest[0].Body != "m2" || latest[2].Body != "m4" {
+		t.Fatalf("最新3件を古い順に: %+v %v", latest, err)
+	}
+	after, err := s.ListMessages(ctx, c.ID, ids[1], 10)
+	if err != nil || len(after) != 3 || after[0].ID != ids[2] {
+		t.Fatalf("after: %+v %v", after, err)
+	}
+	if none, _ := s.ListMessages(ctx, c.ID, ids[4], 10); len(none) != 0 {
+		t.Fatal("最後より後は0件")
+	}
+
+	got, err := s.GetConversation(ctx, c.ID)
+	if err != nil || got.LastMessage != "m4" || got.LastSenderID != buyer.ID || got.BuyerReadAt == nil || got.SellerReadAt != nil {
+		t.Fatalf("last message / read: %+v %v", got, err)
+	}
+	if !got.UnreadFor(seller.ID) || got.UnreadFor(buyer.ID) {
+		t.Fatal("出品者には未読、送った本人には既読")
+	}
+
+	for _, u := range []domain.User{buyer, seller} {
+		list, err := s.ListConversations(ctx, u.ID, 10)
+		if err != nil || len(list) != 1 || list[0].ItemTitle != it.Title || list[0].ItemThumbnail != it.Images[0] {
+			t.Fatalf("list for %s: %+v %v", u.ID, list, err)
+		}
+	}
+	if err := s.MarkRead(ctx, c.ID, domain.RoleSeller, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := s.ListConversations(ctx, seller.ID, 10)
+	if list[0].Unread || list[0].OtherID != buyer.ID || list[0].Role != domain.RoleSeller {
+		t.Fatalf("after read: %+v", list[0])
+	}
+}
