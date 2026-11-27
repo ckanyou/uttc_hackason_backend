@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
+	"github.com/ckanyou/uttc_hackason_backend/internal/cache"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
@@ -34,6 +35,9 @@ func Handler(ctx context.Context, o Options) http.Handler {
 	}
 	if o.AI != nil {
 		limiters = append(limiters, o.AI.Limits)
+		if o.AI.QACache == nil {
+			o.AI.QACache = cache.NewTTL[string, string](10*time.Minute, 2000) // 同じ商品への同じ質問を10分覚える（上限2000件）
+		}
 	}
 	go sweep(ctx, limiters...)
 

@@ -137,12 +137,12 @@ func run(log *slog.Logger) error {
 			Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
 			HTTP:  outbound,
 		}
-		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, QA: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
 		log.Info("ai enabled", "model", cfg.aiModel, "location", cfg.aiLocation)
 	case !cfg.production:
 		log.Warn("AI_PROJECT is empty: AI returns fixed text (development only)")
 		fake := ai.Fake{Delay: 30 * time.Millisecond}
-		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, QA: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
 	default:
 		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
 	}

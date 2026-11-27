@@ -69,19 +69,28 @@ type streamChunk struct {
 }
 
 func (v *Vertex) StreamDescription(ctx context.Context, in DescribeInput, emit func(string) error) error {
-	parts := []part{{Text: BuildUserText(in)}}
-	for _, img := range in.Images {
+	return v.stream(ctx, systemPrompt, withImages(BuildUserText(in), in.Images), map[string]any{
+		"temperature":     0.6,
+		"maxOutputTokens": 1024,
+		// 説明文は深い推論がいらないので、考える時間を最小にして最初の文字を早く出す
+		"thinkingConfig": map[string]any{"thinkingLevel": "MINIMAL"},
+	}, emit)
+}
+
+func withImages(text string, imgs []Image) []part {
+	parts := []part{{Text: text}}
+	for _, img := range imgs {
 		parts = append(parts, part{InlineData: &inlineData{MIMEType: img.MIMEType, Data: base64.StdEncoding.EncodeToString(img.Data)}})
 	}
+	return parts
+}
+
+// stream は streamGenerateContent を SSE で呼び、本文の文字を順に emit に渡す。
+func (v *Vertex) stream(ctx context.Context, system string, parts []part, cfg map[string]any, emit func(string) error) error {
 	body, err := json.Marshal(generateRequest{
 		Contents:          []content{{Role: "user", Parts: parts}},
-		SystemInstruction: content{Parts: []part{{Text: systemPrompt}}},
-		GenerationConfig: map[string]any{
-			"temperature":     0.6,
-			"maxOutputTokens": 1024,
-			// 説明文は深い推論がいらないので、考える時間を最小にして最初の文字を早く出す
-			"thinkingConfig": map[string]any{"thinkingLevel": "MINIMAL"},
-		},
+		SystemInstruction: content{Parts: []part{{Text: system}}},
+		GenerationConfig:  cfg,
 	})
 	if err != nil {
 		return err
