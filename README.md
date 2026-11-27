@@ -106,4 +106,4 @@ GCP 側で一度だけ準備し、GitHub のリポジトリ変数（Settings →
 | ALLOWED_ORIGINS | https://uttc-hackason-frontend.vercel.app,https://uttc-hackason-frontend-*-ckanyou.vercel.app |
 | MIN_INSTANCES（任意） | 0（既定）。デモの日だけ 1 にする |
 
-マイグレーションは初回に Cloud SQL へ `db/migrations/000001_init.up.sql` を適用してください。
+マイグレーションは Cloud SQL へ `db/migrations/` の `*.up.sql` を番号順に適用してください（`000001` は初回、`000002` は DM の追加）。
