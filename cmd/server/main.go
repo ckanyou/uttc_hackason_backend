@@ -16,8 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
 	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/server"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/memory"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/mysql"
@@ -39,6 +41,9 @@ type config struct {
 	firebaseProj   string
 	imageBucket    string
 	allowedOrigins []string
+	aiProject      string // Vertex AI を呼ぶプロジェクト。空なら本番では AI 無効、開発では固定文を返す
+	aiLocation     string
+	aiModel        string
 }
 
 func loadConfig() (config, error) {
@@ -48,6 +53,9 @@ func loadConfig() (config, error) {
 		dsn:          os.Getenv("DATABASE_DSN"),
 		firebaseProj: os.Getenv("FIREBASE_PROJECT_ID"),
 		imageBucket:  os.Getenv("IMAGE_BUCKET"),
+		aiProject:    os.Getenv("AI_PROJECT"),
+		aiLocation:   getenv("AI_LOCATION", "global"),
+		aiModel:      getenv("AI_MODEL", "gemini-3.5-flash-lite"),
 	}
 	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
 		if o = strings.TrimSpace(o); o != "" {
@@ -119,12 +127,34 @@ func run(log *slog.Logger) error {
 		cfg.allowedOrigins = []string{"http://localhost:5173", "http://localhost:4173"}
 	}
 
+	// 外部への通信（Gemini・画像の取得）は必ず期限付き。期限なしの既定クライアントは使わない。
+	outbound := &http.Client{Timeout: 20 * time.Second}
+	var aiDeps *httpapi.AIDeps
+	switch {
+	case cfg.aiProject != "":
+		aiDeps = &httpapi.AIDeps{
+			Gen: &ai.Vertex{
+				Project: cfg.aiProject, Location: cfg.aiLocation, Model: cfg.aiModel,
+				Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
+				HTTP:  outbound,
+			},
+			Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage),
+		}
+		log.Info("ai enabled", "model", cfg.aiModel, "location", cfg.aiLocation)
+	case !cfg.production:
+		log.Warn("AI_PROJECT is empty: AI returns fixed text (development only)")
+		aiDeps = &httpapi.AIDeps{Gen: ai.Fake{Delay: 30 * time.Millisecond}, Images: ai.NewImageFetcher(outbound, isOwnImage)}
+	default:
+		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
+	}
+
 	h := server.Handler(ctx, server.Options{
 		Service:        usecase.NewService(store, isOwnImage),
 		Verifier:       verifier,
 		Logger:         log,
 		AllowedOrigins: cfg.allowedOrigins,
 		Production:     cfg.production,
+		AI:             aiDeps,
 	})
 	srv := &http.Server{
 		Addr:              ":" + cfg.port,
