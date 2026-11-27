@@ -121,24 +121,35 @@ func TestTransactionFlowAndPrivacy(t *testing.T) {
 	if _, err := svc.Transaction(ctx, stranger, tx.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("stranger must not see the transaction")
 	}
-	if _, err := svc.Act(ctx, stranger, tx.ID, domain.ActCancel); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := svc.Act(ctx, stranger, tx.ID, domain.ActCancel, nil); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("stranger must not act on the transaction")
 	}
 	// 購入者は受け渡し完了を押せない
-	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActHandover); !errors.Is(err, domain.ErrConflict) {
+	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActHandover, nil); !errors.Is(err, domain.ErrConflict) {
 		t.Fatal("buyer cannot hand over")
+	}
+	if _, err := svc.Act(ctx, seller, tx.ID, domain.ActHandover, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 評価は★がないと進めない（状態だけ進んで評価が残らない、を防ぐ）
+	var ve *domain.ValidationError
+	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActReview, nil); !errors.As(err, &ve) {
+		t.Fatalf("review without rating: %v", err)
+	}
+	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActReview, &domain.ReviewInput{Rating: 4}); !errors.As(err, &ve) {
+		t.Fatalf("rating out of range: %v", err)
 	}
 	steps := []struct {
 		u    domain.User
 		a    domain.TxAction
+		in   *domain.ReviewInput
 		want domain.TxStatus
 	}{
-		{seller, domain.ActHandover, domain.TxHandedOver},
-		{buyer, domain.ActReview, domain.TxBuyerReviewed},
-		{seller, domain.ActReview, domain.TxCompleted},
+		{buyer, domain.ActReview, &domain.ReviewInput{Rating: 3, Comment: "  丁寧でした  "}, domain.TxBuyerReviewed},
+		{seller, domain.ActReview, &domain.ReviewInput{Rating: 2}, domain.TxCompleted},
 	}
 	for _, s := range steps {
-		got, err := svc.Act(ctx, s.u, tx.ID, s.a)
+		got, err := svc.Act(ctx, s.u, tx.ID, s.a, s.in)
 		if err != nil || got.Status != s.want {
 			t.Fatalf("%s: got %v %v", s.a, got.Status, err)
 		}
@@ -147,6 +158,50 @@ func TestTransactionFlowAndPrivacy(t *testing.T) {
 	if item.Status != domain.ItemSold {
 		t.Fatalf("item should be sold, got %s", item.Status)
 	}
+	v, err := svc.TransactionView(ctx, buyer, tx.ID)
+	if err != nil || len(v.Reviews) != 2 || v.Reviews[0].Comment != "丁寧でした" || v.Reviews[0].RevieweeID != seller.ID ||
+		v.Reviews[1].Rating != 2 || v.Reviews[1].RevieweeID != buyer.ID || v.WaitingOn != "" || v.ItemTitle == "" {
+		t.Fatalf("view: %+v %v", v, err)
+	}
+	if _, err := svc.Act(ctx, seller, tx.ID, domain.ActReview, &domain.ReviewInput{Rating: 3}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("2回目の評価はできない")
+	}
+}
+
+func TestTransactionListAndConversation(t *testing.T) {
+	ctx := context.Background()
+	svc, seller, buyer := setup(t)
+	it := newItem(t, svc, seller)
+	// 購入前に質問していた会話と、取引から開く会話は同じもの
+	before, err := svc.StartConversation(ctx, buyer, it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, _ := svc.Purchase(ctx, buyer, it.ID)
+	for _, u := range []domain.User{buyer, seller} {
+		c, err := svc.TransactionConversation(ctx, u, tx.ID)
+		if err != nil || c.ID != before.ID {
+			t.Fatalf("conversation for %s: %v %v", u.Nickname, c.ID, err)
+		}
+	}
+	buying, _ := svc.Transactions(ctx, buyer, domain.RoleBuyer)
+	selling, _ := svc.Transactions(ctx, seller, domain.RoleSeller)
+	if len(buying) != 1 || buying[0].OtherID != seller.ID || buying[0].ItemTitle != it.Title || buying[0].Status != domain.TxPaid {
+		t.Fatalf("buying: %+v", buying)
+	}
+	if len(selling) != 1 || selling[0].OtherID != buyer.ID || selling[0].Role != domain.RoleSeller {
+		t.Fatalf("selling: %+v", selling)
+	}
+	if none, _ := svc.Transactions(ctx, buyer, domain.RoleSeller); len(none) != 0 {
+		t.Fatal("購入者は売った取引を持たない")
+	}
+	if _, err := svc.Transactions(ctx, buyer, "x"); err == nil {
+		t.Fatal("不正な role")
+	}
+	stranger, _ := svc.Register(ctx, "fb-stranger2", domain.RegisterInput{Nickname: "他人"})
+	if _, err := svc.TransactionConversation(ctx, stranger, tx.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("当事者以外は会話を開けない")
+	}
 }
 
 func TestCancelReopensItem(t *testing.T) {
@@ -154,7 +209,7 @@ func TestCancelReopensItem(t *testing.T) {
 	svc, seller, buyer := setup(t)
 	it := newItem(t, svc, seller)
 	tx, _ := svc.Purchase(ctx, buyer, it.ID)
-	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActCancel); err != nil {
+	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActCancel, nil); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := svc.Register(ctx, "fb-next", domain.RegisterInput{Nickname: "次の人"})

@@ -120,11 +120,11 @@ func TestCancelThenRebuy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxCanceled, domain.ItemOnSale); err != nil {
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxCanceled, domain.ItemOnSale, nil); err != nil {
 		t.Fatal(err)
 	}
 	// 古い状態からの更新は拒否される（楽観的ロック）
-	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxHandedOver, domain.ItemTrading); !errors.Is(err, domain.ErrConflict) {
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxHandedOver, domain.ItemTrading, nil); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("stale update must conflict, got %v", err)
 	}
 	if _, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: user(t, s).ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now}); err != nil {
@@ -226,5 +226,49 @@ func TestConversationsAndMessages(t *testing.T) {
 	list, _ := s.ListConversations(ctx, seller.ID, 10)
 	if list[0].Unread || list[0].OtherID != buyer.ID || list[0].Role != domain.RoleSeller {
 		t.Fatalf("after read: %+v", list[0])
+	}
+}
+
+func TestReviewsAndTransactionList(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxHandedOver, domain.ItemTrading, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: buyer.ID, RevieweeID: seller.ID, Rating: 3, Comment: "良い", CreatedAt: now}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxHandedOver, domain.TxBuyerReviewed, domain.ItemTrading, r); err != nil {
+		t.Fatal(err)
+	}
+	// 同じ人の2回目の評価は、状態が合っていても UNIQUE で弾かれ、状態も戻る（同じトランザクション）
+	dup := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: buyer.ID, RevieweeID: seller.ID, Rating: 1, CreatedAt: now}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxBuyerReviewed, domain.TxCompleted, domain.ItemSold, dup); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("dup review: %v", err)
+	}
+	if got, _ := s.GetTransaction(ctx, tx.ID); got.Status != domain.TxBuyerReviewed {
+		t.Fatalf("評価の保存に失敗したら状態も進まない: %s", got.Status)
+	}
+	// 範囲外の評価は CHECK 制約でも弾く（アプリの検証をすり抜けても DB が守る）
+	bad := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: seller.ID, RevieweeID: buyer.ID, Rating: 9, CreatedAt: now}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxBuyerReviewed, domain.TxCompleted, domain.ItemSold, bad); err == nil {
+		t.Fatal("rating 9 must be rejected by CHECK")
+	}
+	rs, err := s.ListReviews(ctx, tx.ID)
+	if err != nil || len(rs) != 1 || rs[0].Comment != "良い" {
+		t.Fatalf("reviews: %+v %v", rs, err)
+	}
+	buying, err := s.ListTransactions(ctx, buyer.ID, domain.RoleBuyer, 10)
+	if err != nil || len(buying) != 1 || buying[0].OtherID != seller.ID || buying[0].ItemThumbnail != it.Images[0] || buying[0].Status != domain.TxBuyerReviewed {
+		t.Fatalf("buying: %+v %v", buying, err)
+	}
+	selling, _ := s.ListTransactions(ctx, seller.ID, domain.RoleSeller, 10)
+	if len(selling) != 1 || selling[0].OtherID != buyer.ID {
+		t.Fatalf("selling: %+v", selling)
 	}
 }

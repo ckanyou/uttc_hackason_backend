@@ -234,7 +234,7 @@ FROM transactions WHERE id = ?`, id).
 	return t, notFound(err)
 }
 
-func (s *Store) UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus) error {
+func (s *Store) UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus, review *domain.Review) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		now := time.Now().UTC()
 		res, err := tx.ExecContext(ctx, `UPDATE transactions SET status = ?, updated_at = ? WHERE id = ? AND status = ?`, to, now, id, from)
@@ -245,6 +245,16 @@ func (s *Store) UpdateTransactionStatus(ctx context.Context, id string, from, to
 			return err
 		} else if n == 0 {
 			return domain.ErrConflict // 他の操作が先に状態を変えた
+		}
+		if review != nil {
+			_, err := tx.ExecContext(ctx, `INSERT INTO reviews (id, transaction_id, reviewer_id, reviewee_id, rating, comment, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, review.ID, review.TransactionID, review.ReviewerID, review.RevieweeID, review.Rating, review.Comment, review.CreatedAt)
+			if isDuplicate(err) {
+				return domain.ErrConflict
+			}
+			if err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE items SET status = ?, updated_at = ? WHERE id = (SELECT item_id FROM transactions WHERE id = ?)`,
 			item, now, id)

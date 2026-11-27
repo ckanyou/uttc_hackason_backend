@@ -41,7 +41,11 @@ type Store interface {
 	Purchase(ctx context.Context, tx domain.Transaction) (domain.Transaction, error)
 	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
 	// UpdateTransactionStatus は現在の状態が from のときだけ更新する（同時操作の取りこぼし防止）。
-	UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus) error
+	// review が nil でなければ、同じトランザクションで評価も保存する（状態だけ進んで評価が消える、を起こさない）。
+	UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus, review *domain.Review) error
+	// ListTransactions は userID が role の立場の取引を、新しい順に返す。
+	ListTransactions(ctx context.Context, userID string, role domain.Role, limit int) ([]domain.TransactionSummary, error)
+	ListReviews(ctx context.Context, transactionID string) ([]domain.Review, error)
 
 	// CreateConversation は作成する。同じ商品・同じ購入希望者の会話が既にあれば、それを返す。
 	CreateConversation(ctx context.Context, c domain.Conversation) (domain.Conversation, error)

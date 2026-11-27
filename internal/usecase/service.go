@@ -182,7 +182,8 @@ func (s *Service) Transaction(ctx context.Context, user domain.User, id string) 
 	return tx, nil
 }
 
-func (s *Service) Act(ctx context.Context, user domain.User, id string, action domain.TxAction) (domain.Transaction, error) {
+// Act は取引を進める。評価（ActReview）は in が必須で、状態の更新と同じトランザクションで保存する。
+func (s *Service) Act(ctx context.Context, user domain.User, id string, action domain.TxAction, in *domain.ReviewInput) (domain.Transaction, error) {
 	tx, err := s.Transaction(ctx, user, id)
 	if err != nil {
 		return domain.Transaction{}, err
@@ -192,7 +193,24 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 	if err != nil {
 		return domain.Transaction{}, err
 	}
-	if err := s.store.UpdateTransactionStatus(ctx, tx.ID, tx.Status, next, domain.ItemStatusAfter(next)); err != nil {
+	var review *domain.Review
+	if action == domain.ActReview {
+		if in == nil {
+			return domain.Transaction{}, &domain.ValidationError{Field: "rating", Message: "評価を選んでください"}
+		}
+		if err := in.Validate(); err != nil {
+			return domain.Transaction{}, err
+		}
+		reviewee := tx.SellerID
+		if role == domain.RoleSeller {
+			reviewee = tx.BuyerID
+		}
+		review = &domain.Review{
+			ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: user.ID, RevieweeID: reviewee,
+			Rating: in.Rating, Comment: in.Comment, CreatedAt: s.now().UTC(),
+		}
+	}
+	if err := s.store.UpdateTransactionStatus(ctx, tx.ID, tx.Status, next, domain.ItemStatusAfter(next), review); err != nil {
 		return domain.Transaction{}, err
 	}
 	tx.Status, tx.UpdatedAt = next, s.now().UTC()

@@ -23,6 +23,7 @@ type Store struct {
 	convs      map[string]domain.Conversation
 	convByKey  map[string]string           // item_id + buyer_id → 会話 ID
 	messages   map[string][]domain.Message // 会話 ID → 古い順
+	reviews    map[string][]domain.Review  // 取引 ID → 古い順
 }
 
 func New(categories []domain.Category) *Store {
@@ -31,6 +32,7 @@ func New(categories []domain.Category) *Store {
 		categories: categories, items: map[string]domain.Item{},
 		txs: map[string]domain.Transaction{}, txByItem: map[string]string{},
 		convs: map[string]domain.Conversation{}, convByKey: map[string]string{}, messages: map[string][]domain.Message{},
+		reviews: map[string][]domain.Review{},
 	}
 }
 
@@ -174,7 +176,7 @@ func (s *Store) GetTransaction(_ context.Context, id string) (domain.Transaction
 	return tx, nil
 }
 
-func (s *Store) UpdateTransactionStatus(_ context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus) error {
+func (s *Store) UpdateTransactionStatus(_ context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus, review *domain.Review) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, ok := s.txs[id]
@@ -183,6 +185,14 @@ func (s *Store) UpdateTransactionStatus(_ context.Context, id string, from, to d
 	}
 	if tx.Status != from {
 		return domain.ErrConflict
+	}
+	if review != nil {
+		for _, r := range s.reviews[id] {
+			if r.ReviewerID == review.ReviewerID {
+				return domain.ErrConflict // UNIQUE(transaction_id, reviewer_id) と同じ
+			}
+		}
+		s.reviews[id] = append(s.reviews[id], *review)
 	}
 	tx.Status = to
 	s.txs[id] = tx
@@ -304,4 +314,44 @@ func (s *Store) MarkRead(_ context.Context, convID string, role domain.Role, at 
 	}
 	s.convs[convID] = c
 	return nil
+}
+
+func (s *Store) ListTransactions(_ context.Context, userID string, role domain.Role, limit int) ([]domain.TransactionSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := []domain.Transaction{}
+	for _, t := range s.txs {
+		if (role == domain.RoleBuyer && t.BuyerID == userID) || (role == domain.RoleSeller && t.SellerID == userID) {
+			all = append(all, t)
+		}
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID > all[j].ID
+	})
+	out := []domain.TransactionSummary{}
+	for _, t := range all {
+		if len(out) >= limit {
+			break
+		}
+		other := t.SellerID
+		if role == domain.RoleSeller {
+			other = t.BuyerID
+		}
+		it := s.items[t.ItemID]
+		out = append(out, domain.TransactionSummary{
+			ID: t.ID, ItemID: t.ItemID, ItemTitle: it.Title, ItemThumbnail: summarize(it).Thumbnail,
+			OtherID: other, OtherNickname: s.users[other].Nickname, Role: role,
+			Price: t.Price, Status: t.Status, UpdatedAt: t.UpdatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) ListReviews(_ context.Context, txID string) ([]domain.Review, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]domain.Review{}, s.reviews[txID]...), nil
 }
