@@ -396,3 +396,20 @@ func (s *Store) PerfValues(_ context.Context, name string, since time.Time, limi
 	}
 	return out, nil
 }
+
+func (s *Store) CountBadges(_ context.Context, userID string) (domain.Badges, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b domain.Badges
+	for _, c := range s.convs {
+		if c.UnreadFor(userID) {
+			b.UnreadMessages++
+		}
+	}
+	for _, t := range s.txs {
+		if role, err := t.RoleOf(userID); err == nil && t.Status.WaitingOn() == role {
+			b.MyTurn++
+		}
+	}
+	return b, nil
+}

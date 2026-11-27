@@ -72,3 +72,9 @@ func (s TxStatus) WaitingOn() Role {
 	}
 	return ""
 }
+
+// Badges はヘッダーに出す数。
+type Badges struct {
+	UnreadMessages int `json:"unreadMessages"` // 相手からの未読がある会話の数
+	MyTurn         int `json:"myTurn"`         // 自分が操作する番の取引の数
+}

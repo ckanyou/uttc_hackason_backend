@@ -157,3 +157,55 @@ func TestDMAfterHeader(t *testing.T) {
 		t.Fatalf("preflight: %d %q", resp.StatusCode, resp.Header.Get("Access-Control-Allow-Headers"))
 	}
 }
+
+func TestBadges(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	badges := func(tok string) domain.Badges {
+		t.Helper()
+		resp, b := do(t, srv, "GET", "/api/v1/users/me/badges", tok, nil, nil)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%d %s", resp.StatusCode, b)
+		}
+		var v domain.Badges
+		_ = json.Unmarshal(b, &v)
+		return v
+	}
+	itemID := createItem(t, srv, "dev:seller")
+	_, b := do(t, srv, "POST", "/api/v1/conversations", "dev:buyer", map[string]string{"itemId": itemID}, nil)
+	var c domain.Conversation
+	_ = json.Unmarshal(b, &c)
+	if got := badges("dev:seller"); got != (domain.Badges{}) {
+		t.Fatalf("メッセージがまだなければ0: %+v", got)
+	}
+	do(t, srv, "POST", "/api/v1/conversations/"+c.ID+"/messages", "dev:buyer", map[string]string{"body": "質問です"}, nil)
+	if got := badges("dev:seller"); got.UnreadMessages != 1 {
+		t.Fatalf("出品者に未読1: %+v", got)
+	}
+	if got := badges("dev:buyer"); got.UnreadMessages != 0 {
+		t.Fatalf("送った本人は0: %+v", got)
+	}
+	do(t, srv, "GET", "/api/v1/conversations/"+c.ID+"/messages", "dev:seller", nil, nil)
+	if got := badges("dev:seller"); got.UnreadMessages != 0 {
+		t.Fatalf("開いたら0: %+v", got)
+	}
+
+	_, b = do(t, srv, "POST", "/api/v1/items/"+itemID+"/purchase", "dev:buyer", nil, nil)
+	var tx domain.Transaction
+	_ = json.Unmarshal(b, &tx)
+	if s, bu := badges("dev:seller"), badges("dev:buyer"); s.MyTurn != 1 || bu.MyTurn != 0 {
+		t.Fatalf("購入直後は出品者の番: seller=%+v buyer=%+v", s, bu)
+	}
+	do(t, srv, "POST", "/api/v1/transactions/"+tx.ID+"/handover", "dev:seller", nil, nil)
+	if s, bu := badges("dev:seller"), badges("dev:buyer"); s.MyTurn != 0 || bu.MyTurn != 1 {
+		t.Fatalf("受け渡し後は購入者の番: seller=%+v buyer=%+v", s, bu)
+	}
+	resp, _ := do(t, srv, "GET", "/api/v1/users/me/badges", "dev:buyer", nil, nil)
+	if resp, _ := do(t, srv, "GET", "/api/v1/users/me/badges", "dev:buyer", nil, map[string]string{"If-None-Match": resp.Header.Get("ETag")}); resp.StatusCode != 304 {
+		t.Fatalf("変化がなければ 304: %d", resp.StatusCode)
+	}
+	if resp, _ := do(t, srv, "GET", "/api/v1/users/me/badges", "", nil, nil); resp.StatusCode != 401 {
+		t.Fatal("未ログインは 401")
+	}
+}

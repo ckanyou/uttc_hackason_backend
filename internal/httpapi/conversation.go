@@ -86,3 +86,18 @@ func (a *API) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, r, http.StatusCreated, m, private)
 }
+
+// badges はヘッダーの数。変化がなければ 304 で本文を送らない。
+func (a *API) badges(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	b, err := a.svc.Badges(r.Context(), u)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, b, privateRevalidate)
+}
