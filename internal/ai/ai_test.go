@@ -20,7 +20,7 @@ func TestBuildUserTextEscapesDelimiters(t *testing.T) {
 	if !strings.Contains(got, "＜/商品情報＞") || !strings.Contains(got, "写真: 2枚") {
 		t.Fatalf("unexpected: %q", got)
 	}
-	if strings.Contains(BuildUserText(DescribeInput{Title: "x"}), "授業コード") {
+	if strings.Contains(BuildUserText(DescribeInput{Title: "x"}), "カテゴリ") {
 		t.Fatal("空の項目は出さない")
 	}
 }

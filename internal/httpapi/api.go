@@ -115,6 +115,7 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		Campus:     q.Get("campus"),
 		MinPrice:   atoi(q.Get("min")),
 		MaxPrice:   atoi(q.Get("max")),
+		OnSale:     q.Get("onSale") == "1",
 		Limit:      atoi(q.Get("limit")),
 	}
 	if len([]rune(f.Query)) > 100 {

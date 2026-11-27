@@ -30,7 +30,6 @@ type describeRequest struct {
 	Title      string           `json:"title"`
 	CategoryID string           `json:"categoryId"`
 	Condition  domain.Condition `json:"condition"`
-	CourseCode string           `json:"courseCode"`
 	Notes      string           `json:"notes"`
 	Images     []string         `json:"images"`
 }
@@ -64,7 +63,7 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := ai.DescribeInput{
-		Title: req.Title, Condition: conditionLabels[req.Condition], CourseCode: req.CourseCode,
+		Title: req.Title, Condition: conditionLabels[req.Condition],
 		Notes: req.Notes, ImageURLs: req.Images,
 	}
 	if err := in.Validate(); err != nil {
