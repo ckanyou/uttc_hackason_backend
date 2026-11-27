@@ -132,18 +132,17 @@ func run(log *slog.Logger) error {
 	var aiDeps *httpapi.AIDeps
 	switch {
 	case cfg.aiProject != "":
-		aiDeps = &httpapi.AIDeps{
-			Gen: &ai.Vertex{
-				Project: cfg.aiProject, Location: cfg.aiLocation, Model: cfg.aiModel,
-				Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
-				HTTP:  outbound,
-			},
-			Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage),
+		v := &ai.Vertex{
+			Project: cfg.aiProject, Location: cfg.aiLocation, Model: cfg.aiModel,
+			Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
+			HTTP:  outbound,
 		}
+		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
 		log.Info("ai enabled", "model", cfg.aiModel, "location", cfg.aiLocation)
 	case !cfg.production:
 		log.Warn("AI_PROJECT is empty: AI returns fixed text (development only)")
-		aiDeps = &httpapi.AIDeps{Gen: ai.Fake{Delay: 30 * time.Millisecond}, Images: ai.NewImageFetcher(outbound, isOwnImage)}
+		fake := ai.Fake{Delay: 30 * time.Millisecond}
+		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
 	default:
 		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
 	}

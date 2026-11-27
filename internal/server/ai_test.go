@@ -173,3 +173,41 @@ func TestAIDisabled(t *testing.T) {
 		t.Fatalf("got %d", resp.StatusCode)
 	}
 }
+
+func TestAIDescribeAutofill(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	st := memory.New([]domain.Category{{ID: catID, Name: "教科書"}})
+	isOwn := func(s string) bool { return strings.HasPrefix(s, "https://img.test/") }
+	fake := ai.Fake{}
+	srv := httptest.NewServer(server.Handler(ctx, server.Options{
+		Service: usecase.NewService(st, isOwn), Verifier: auth.DevVerifier{},
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AllowedOrigins: []string{origin},
+		AI:             &httpapi.AIDeps{Gen: fake, Attrs: fake, Images: ai.NewImageFetcher(&http.Client{}, isOwn)},
+	}))
+	t.Cleanup(srv.Close)
+	register(t, srv, "dev:seller")
+	createItem(t, srv, "dev:seller") // 「微積分の教科書」1000円 → 価格の参考になる
+
+	_, b := do(t, srv, "POST", "/api/v1/ai/item-description", "dev:seller", map[string]any{"title": "微積分の教科書", "autofill": true}, nil)
+	var attrs ai.Attributes
+	for _, block := range strings.Split(string(b), "\n\n") {
+		if data, ok := strings.CutPrefix(block, "event: attributes\ndata: "); ok {
+			if err := json.Unmarshal([]byte(data), &attrs); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if attrs.CategoryID != catID || attrs.Condition != "good" || attrs.Price != 1000 {
+		t.Fatalf("参考にした似た商品の価格・存在するカテゴリで提案する: %+v\n%s", attrs, b)
+	}
+	if _, last := parseSSE(t, string(b)); last != "done" {
+		t.Fatalf("最後は done: %s", b)
+	}
+	// autofill を頼まなければ提案は送らない
+	_, b = do(t, srv, "POST", "/api/v1/ai/item-description", "dev:seller", map[string]any{"title": "本"}, nil)
+	if strings.Contains(string(b), "event: attributes") {
+		t.Fatal("頼んでいない提案")
+	}
+}
