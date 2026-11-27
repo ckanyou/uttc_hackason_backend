@@ -36,28 +36,23 @@ type Image struct {
 
 // DescribeInput は説明文の下書きに使う情報。どれも出品者の入力で、信用しない前提で扱う。
 type DescribeInput struct {
-	Title      string
-	Category   string // カテゴリ名（サーバー側で ID から引いたもの）
-	Condition  string // 表示用のラベル
-	CourseCode string
-	Notes      string // 出品者のメモ（「書き込み少しあり」など）
-	ImageURLs  []string
-	Images     []Image // ImageURLs から取得したもの
+	Title     string
+	Category  string // カテゴリ名（サーバー側で ID から引いたもの）
+	Condition string // 表示用のラベル
+	Notes     string // 出品者のメモ（「書き込み少しあり」など）
+	ImageURLs []string
+	Images    []Image // ImageURLs から取得したもの
 }
 
 // Validate は入力を正規化して検証する。
 func (in *DescribeInput) Validate() error {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Notes = strings.TrimSpace(in.Notes)
-	in.CourseCode = strings.TrimSpace(in.CourseCode)
 	if utf8.RuneCountInString(in.Title) > MaxTitleLen {
 		return fmt.Errorf("title too long")
 	}
 	if utf8.RuneCountInString(in.Notes) > MaxNotesLen {
 		return fmt.Errorf("notes too long")
-	}
-	if len(in.CourseCode) > 32 {
-		return fmt.Errorf("course code too long")
 	}
 	if len(in.ImageURLs) > MaxImages {
 		return fmt.Errorf("too many images")
@@ -101,7 +96,6 @@ func BuildUserText(in DescribeInput) string {
 	field("商品名", in.Title)
 	field("カテゴリ", in.Category)
 	field("状態", in.Condition)
-	field("授業コード", in.CourseCode)
 	field("出品者のメモ", in.Notes)
 	fmt.Fprintf(&b, "写真: %d枚\n</商品情報>", len(in.Images))
 	return b.String()
