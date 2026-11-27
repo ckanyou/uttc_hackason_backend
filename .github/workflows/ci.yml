@@ -47,13 +47,13 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Apply migrations
-        run: mysql -h 127.0.0.1 -uroot -proot uttc < db/migrations/000001_init.up.sql
+        run: for f in db/migrations/*.up.sql; do echo "$f"; mysql -h 127.0.0.1 -uroot -proot uttc < "$f"; done
       - name: Integration tests (real MySQL)
         env:
           TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/uttc?parseTime=true&loc=UTC
         run: go test -race -count=1 -tags integration ./internal/store/mysql/
       - name: Down migration works
-        run: mysql -h 127.0.0.1 -uroot -proot uttc < db/migrations/000001_init.down.sql
+        run: for f in $(ls db/migrations/*.down.sql | sort -r); do echo "$f"; mysql -h 127.0.0.1 -uroot -proot uttc < "$f"; done
 
   lint:
     runs-on: ubuntu-latest
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

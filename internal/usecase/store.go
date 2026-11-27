@@ -42,4 +42,15 @@ type Store interface {
 	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
 	// UpdateTransactionStatus は現在の状態が from のときだけ更新する（同時操作の取りこぼし防止）。
 	UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus) error
+
+	// CreateConversation は作成する。同じ商品・同じ購入希望者の会話が既にあれば、それを返す。
+	CreateConversation(ctx context.Context, c domain.Conversation) (domain.Conversation, error)
+	GetConversation(ctx context.Context, id string) (domain.Conversation, error)
+	// ListConversations は userID が当事者の会話を、新しいメッセージ順に返す。
+	ListConversations(ctx context.Context, userID string, limit int) ([]domain.ConversationSummary, error)
+	// AddMessage はメッセージの保存と、会話の「最後のメッセージ」「送信者の既読」の更新を1つのトランザクションで行う。
+	AddMessage(ctx context.Context, m domain.Message, senderRole domain.Role) error
+	// ListMessages は古い順に返す。after が空なら最新 limit 件、あればその ID より後のもの。
+	ListMessages(ctx context.Context, conversationID, after string, limit int) ([]domain.Message, error)
+	MarkRead(ctx context.Context, conversationID string, role domain.Role, at time.Time) error
 }

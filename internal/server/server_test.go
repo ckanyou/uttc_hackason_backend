@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -226,7 +228,7 @@ func TestRateLimit(t *testing.T) {
 	srv := newServer(t)
 	got429 := false
 	for i := 0; i < 100; i++ {
-		if resp, _ := do(t, srv, "GET", "/healthz", "", nil, nil); resp.StatusCode == 429 {
+		if resp, _ := do(t, srv, "GET", "/health", "", nil, nil); resp.StatusCode == 429 {
 			got429 = true
 			break
 		}
@@ -254,4 +256,23 @@ func TestNoGoroutineLeak(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("goroutines: before %d, after %d", before, runtime.NumGoroutine())
+}
+
+// Cloud Run は末尾が z のパスを予約していて、アプリに届かず 404 になる。
+// そうしたパスを API に作らないことを確かめる（/healthz で一度本番の確認が失敗した）。
+func TestNoRoutesEndingInZ(t *testing.T) {
+	srv := newServer(t)
+	if resp, _ := do(t, srv, "GET", "/health", "", nil, nil); resp.StatusCode != 200 {
+		t.Fatalf("/health = %d", resp.StatusCode)
+	}
+	src, err := os.ReadFile("../httpapi/api.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`"(?:GET|POST|PUT|PATCH|DELETE) (/[^"]*)"`)
+	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+		if strings.HasSuffix(m[1], "z") {
+			t.Errorf("route %q ends in z (reserved on Cloud Run)", m[1])
+		}
+	}
 }
