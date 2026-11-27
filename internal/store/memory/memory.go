@@ -94,7 +94,8 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.Campus != "" && it.Campus != f.Campus:
 		case f.MinPrice > 0 && it.Price < f.MinPrice:
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
-		case f.Query != "" && !strings.Contains(it.Title+" "+it.Description, f.Query):
+		case f.OnSale && it.Status != domain.ItemOnSale:
+		case !matchesAll(it, usecase.SearchTerms(f.Query)):
 		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:
 			out = append(out, summarize(it))
@@ -354,4 +355,19 @@ func (s *Store) ListReviews(_ context.Context, txID string) ([]domain.Review, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]domain.Review{}, s.reviews[txID]...), nil
+}
+
+// matchesAll は MySQL 版と同じく、すべての語を含むか（2文字以上は商品名か説明、1文字は商品名）。
+func matchesAll(it domain.Item, terms []string) bool {
+	title, all := strings.ToLower(it.Title), strings.ToLower(it.Title+" "+it.Description)
+	for _, t := range terms {
+		in := all
+		if len([]rune(t)) < 2 {
+			in = title
+		}
+		if !strings.Contains(in, t) {
+			return false
+		}
+	}
+	return true
 }

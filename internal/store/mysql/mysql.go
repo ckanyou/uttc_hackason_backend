@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
@@ -31,6 +32,11 @@ func ConfigurePool(db *sql.DB) {
 // ドライバ型に依存しないよう文字列で判定している（ドライバのエラー文は "Error 1062 (23000): ..."）。
 func isDuplicate(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "Error 1062")
+}
+
+// likeEscape は LIKE の特殊文字（% _ \）を文字として扱わせる。
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
 func notFound(err error) error {
@@ -102,10 +108,27 @@ LIMIT ?`
 // ListItems は一覧を1本の SQL で返す（サムネイルは JOIN で取得し、N+1 にしない）。
 func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.ItemSummary, error) {
 	where := []string{"i.status IN ('on_sale', 'trading', 'sold')"}
+	if f.OnSale {
+		where = []string{"i.status = 'on_sale'"}
+	}
 	args := []any{}
-	if f.Query != "" {
-		where = append(where, "MATCH(i.title, i.description) AGAINST (?)")
-		args = append(args, f.Query)
+	// 日本語の検索: 全文索引は ngram（2文字ずつ）で作ってある。
+	// - 2文字以上の語は BOOLEAN MODE の「+"語"」（その並びをすべて含む）にする。自然言語モードだと
+	//   「線形代数」が「線形・形代・代数」のどれかを含めば一致してしまい、関係ない商品まで出る
+	// - 1文字の語は ngram の索引に無いので、商品名の LIKE で探す
+	var phrases []string
+	for _, t := range usecase.SearchTerms(f.Query) {
+		if utf8.RuneCountInString(t) >= 2 {
+			// 語の中の " は検索式を壊すので除く。値はプレースホルダで渡すので SQL には混ざらない
+			phrases = append(phrases, `+"`+strings.ReplaceAll(t, `"`, "")+`"`)
+		} else {
+			where = append(where, "i.title LIKE ?")
+			args = append(args, "%"+likeEscape(t)+"%")
+		}
+	}
+	if len(phrases) > 0 {
+		where = append(where, "MATCH(i.title, i.description) AGAINST (? IN BOOLEAN MODE)")
+		args = append(args, strings.Join(phrases, " "))
 	}
 	if f.CategoryID != "" {
 		where = append(where, "i.category_id = ?")

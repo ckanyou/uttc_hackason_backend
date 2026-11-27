@@ -272,3 +272,65 @@ func TestReviewsAndTransactionList(t *testing.T) {
 		t.Fatalf("selling: %+v", selling)
 	}
 }
+
+func TestJapaneseSearch(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller := user(t, s)
+	tag := domain.NewID()[20:] // 他のテストの商品と混ざらないよう、説明に固有の語を入れる
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	n := 0
+	mk := func(title string, status domain.ItemStatus) string {
+		n++ // 作った順に新しくする（同じ時刻だと並び順が ID の乱数部分で決まり、テストが不安定になる）
+		at := now.Add(time.Duration(n) * time.Millisecond)
+		it := domain.Item{ID: domain.NewID(), SellerID: seller.ID, CategoryID: catID, Title: title, Description: "検索テスト" + tag,
+			Price: 1000, Condition: domain.CondGood, Status: status, Images: []string{"https://img.test/a.webp"}, CreatedAt: at, UpdatedAt: at}
+		if err := s.CreateItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+		return it.Title
+	}
+	mk("線形代数の教科書", domain.ItemOnSale)
+	mk("代数学入門", domain.ItemOnSale)
+	mk("本棚 3段", domain.ItemOnSale)
+	mk("Python Book", domain.ItemSold)
+
+	search := func(q string, onSale bool) []string {
+		t.Helper()
+		got, err := s.ListItems(ctx, usecase.ItemFilter{Query: q + " " + "検索テスト" + tag, OnSale: onSale, Limit: 30})
+		if err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		var titles []string
+		for _, it := range got {
+			titles = append(titles, it.Title)
+		}
+		return titles
+	}
+	cases := []struct {
+		q      string
+		onSale bool
+		want   []string
+	}{
+		{"線形代数", false, []string{"線形代数の教科書"}},  // 「代数学」は出ない（語の並びで一致）
+		{"代数", false, []string{"代数学入門", "線形代数の教科書"}}, // 新しい順
+		{"本", false, []string{"本棚 3段"}},             // 1文字の語は商品名の LIKE
+		{"book", false, []string{"Python Book"}},       // 大文字小文字を区別しない
+		{"book", true, nil},                            // 売り切れは「販売中のみ」で除く
+		{`"代数`, false, []string{"代数学入門", "線形代数の教科書"}}, // 検索式を壊す記号は除く
+		{"100%", false, nil},                           // LIKE の % は文字として扱う
+	}
+	for _, c := range cases {
+		got := search(c.q, c.onSale)
+		if len(got) != len(c.want) {
+			t.Errorf("%q: got %v want %v", c.q, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%q: got %v want %v", c.q, got, c.want)
+				break
+			}
+		}
+	}
+}

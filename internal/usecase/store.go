@@ -15,6 +15,7 @@ type ItemFilter struct {
 	Campus     string
 	MinPrice   int
 	MaxPrice   int
+	OnSale     bool // 販売中だけ（取引中・売り切れを除く）
 	Limit      int
 	Cursor     *Cursor
 }
