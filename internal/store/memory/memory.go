@@ -24,6 +24,7 @@ type Store struct {
 	convByKey  map[string]string           // item_id + buyer_id → 会話 ID
 	messages   map[string][]domain.Message // 会話 ID → 古い順
 	reviews    map[string][]domain.Review  // 取引 ID → 古い順
+	perf       []domain.PerfEvent          // 古い順。上限つき
 }
 
 func New(categories []domain.Category) *Store {
@@ -370,4 +371,28 @@ func matchesAll(it domain.Item, terms []string) bool {
 		}
 	}
 	return true
+}
+
+const maxPerfKept = 20_000 // メモリモードでも計測が増え続けない
+
+func (s *Store) InsertPerfEvents(_ context.Context, es []domain.PerfEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.perf = append(s.perf, es...)
+	if over := len(s.perf) - maxPerfKept; over > 0 {
+		s.perf = append([]domain.PerfEvent(nil), s.perf[over:]...)
+	}
+	return nil
+}
+
+func (s *Store) PerfValues(_ context.Context, name string, since time.Time, limit int) ([]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []int{}
+	for i := len(s.perf) - 1; i >= 0 && len(out) < limit; i-- {
+		if e := s.perf[i]; e.Name == name && !e.CreatedAt.Before(since) {
+			out = append(out, e.Ms)
+		}
+	}
+	return out, nil
 }

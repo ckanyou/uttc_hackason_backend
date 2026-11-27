@@ -22,6 +22,7 @@ type Service struct {
 	// 速さのためのプロセス内キャッシュ（件数上限付き）。
 	categories *cache.TTL[string, []domain.Category]
 	firstPage  *cache.TTL[string, []domain.ItemSummary]
+	perfCache  *cache.TTL[string, []domain.PerfStat]
 	userByUID  *cache.TTL[string, domain.User]
 }
 
@@ -33,6 +34,7 @@ func NewService(store Store, isOwnImage domain.ImageURLChecker) *Service {
 		now:        func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 		categories: cache.NewTTL[string, []domain.Category](time.Hour, 1),
 		firstPage:  cache.NewTTL[string, []domain.ItemSummary](10*time.Second, 1),
+		perfCache:  cache.NewTTL[string, []domain.PerfStat](time.Minute, 1),
 		userByUID:  cache.NewTTL[string, domain.User](5*time.Minute, 10_000),
 	}
 }

@@ -39,9 +39,11 @@ func Handler(ctx context.Context, o Options) http.Handler {
 			o.AI.QACache = cache.NewTTL[string, string](10*time.Minute, 2000) // 同じ商品への同じ質問を10分覚える（上限2000件）
 		}
 	}
-	go sweep(ctx, limiters...)
 
 	api := httpapi.New(o.Service, o.Logger, writeLimits, o.AI)
+	api.TrustProxy = o.Production
+	limiters = append(limiters, api.PerfLimits())
+	go sweep(ctx, limiters...)
 	return middleware.Chain(middleware.RecordRoute(api.Routes()),
 		middleware.Recover(o.Logger),
 		middleware.SecurityHeaders(o.Production),
