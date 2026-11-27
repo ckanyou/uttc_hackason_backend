@@ -52,7 +52,13 @@ func (a *API) listMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	v, err := a.svc.Messages(r.Context(), u, r.PathValue("id"), q.Get("after"), limit)
+	// 起点は X-After ヘッダー（ブラウザ用、事前確認のキャッシュが効く）か ?after=（curl などで試す用）
+	after := r.Header.Get("X-After")
+	if after == "" {
+		after = q.Get("after")
+	}
+	w.Header().Add("Vary", "X-After") // 同じ URL でも起点が違えば別の応答（ブラウザのキャッシュを取り違えない）
+	v, err := a.svc.Messages(r.Context(), u, r.PathValue("id"), after, limit)
 	if err != nil {
 		a.writeError(w, r, err)
 		return

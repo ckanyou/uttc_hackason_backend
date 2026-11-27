@@ -125,3 +125,35 @@ func TestDMValidation(t *testing.T) {
 		t.Errorf("不正な after: %d", resp.StatusCode)
 	}
 }
+
+func TestDMAfterHeader(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	itemID := createItem(t, srv, "dev:seller")
+	_, b := do(t, srv, "POST", "/api/v1/conversations", "dev:buyer", map[string]string{"itemId": itemID}, nil)
+	var c domain.Conversation
+	_ = json.Unmarshal(b, &c)
+	msgs := "/api/v1/conversations/" + c.ID + "/messages"
+	_, b = do(t, srv, "POST", msgs, "dev:buyer", map[string]string{"body": "1通目"}, nil)
+	var m1 domain.Message
+	_ = json.Unmarshal(b, &m1)
+	do(t, srv, "POST", msgs, "dev:seller", map[string]string{"body": "2通目"}, nil)
+
+	resp, b := do(t, srv, "GET", msgs, "dev:buyer", nil, map[string]string{"X-After": m1.ID})
+	var v convView
+	_ = json.Unmarshal(b, &v)
+	if len(v.Messages) != 1 || v.Messages[0].Body != "2通目" {
+		t.Fatalf("X-After: %s", b)
+	}
+	if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "X-After") {
+		t.Fatal("同じ URL で起点が違う応答を取り違えないよう Vary: X-After")
+	}
+	// 事前確認で X-After を許可する
+	resp, _ = do(t, srv, "OPTIONS", msgs, "", nil, map[string]string{
+		"Origin": origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization,x-after",
+	})
+	if resp.StatusCode != 204 || !strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "X-After") {
+		t.Fatalf("preflight: %d %q", resp.StatusCode, resp.Header.Get("Access-Control-Allow-Headers"))
+	}
+}
