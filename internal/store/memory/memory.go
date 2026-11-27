@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
@@ -19,6 +20,9 @@ type Store struct {
 	items      map[string]domain.Item
 	txs        map[string]domain.Transaction
 	txByItem   map[string]string
+	convs      map[string]domain.Conversation
+	convByKey  map[string]string           // item_id + buyer_id → 会話 ID
+	messages   map[string][]domain.Message // 会話 ID → 古い順
 }
 
 func New(categories []domain.Category) *Store {
@@ -26,6 +30,7 @@ func New(categories []domain.Category) *Store {
 		users: map[string]domain.User{}, byFirebase: map[string]string{},
 		categories: categories, items: map[string]domain.Item{},
 		txs: map[string]domain.Transaction{}, txByItem: map[string]string{},
+		convs: map[string]domain.Conversation{}, convByKey: map[string]string{}, messages: map[string][]domain.Message{},
 	}
 }
 
@@ -187,5 +192,116 @@ func (s *Store) UpdateTransactionStatus(_ context.Context, id string, from, to d
 	if to == domain.TxCanceled {
 		delete(s.txByItem, tx.ItemID)
 	}
+	return nil
+}
+
+// ---- conversations ----
+
+func (s *Store) CreateConversation(_ context.Context, c domain.Conversation) (domain.Conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := c.ItemID + "/" + c.BuyerID
+	if id, ok := s.convByKey[key]; ok {
+		return s.convs[id], nil
+	}
+	s.convs[c.ID] = c
+	s.convByKey[key] = c.ID
+	return c, nil
+}
+
+func (s *Store) GetConversation(_ context.Context, id string) (domain.Conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.convs[id]
+	if !ok {
+		return domain.Conversation{}, domain.ErrNotFound
+	}
+	return c, nil
+}
+
+func (s *Store) ListConversations(_ context.Context, userID string, limit int) ([]domain.ConversationSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []domain.ConversationSummary{}
+	for _, c := range s.convs {
+		role, ok := c.RoleIn(userID)
+		if !ok {
+			continue
+		}
+		other := c.SellerID
+		if role == domain.RoleSeller {
+			other = c.BuyerID
+		}
+		it := s.items[c.ItemID]
+		out = append(out, domain.ConversationSummary{
+			ID: c.ID, ItemID: c.ItemID, ItemTitle: it.Title, ItemThumbnail: summarize(it).Thumbnail,
+			OtherID: other, OtherNickname: s.users[other].Nickname, Role: role,
+			LastMessage: c.LastMessage, LastMessageAt: c.LastMessageAt, Unread: c.UnreadFor(userID),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].LastMessageAt.Equal(out[j].LastMessageAt) {
+			return out[i].LastMessageAt.After(out[j].LastMessageAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *Store) AddMessage(_ context.Context, m domain.Message, senderRole domain.Role) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.convs[m.ConversationID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	s.messages[m.ConversationID] = append(s.messages[m.ConversationID], m)
+	c.LastMessage, c.LastSenderID, c.LastMessageAt = domain.Preview(m.Body), m.SenderID, m.CreatedAt
+	at := m.CreatedAt
+	if senderRole == domain.RoleBuyer {
+		c.BuyerReadAt = &at
+	} else {
+		c.SellerReadAt = &at
+	}
+	s.convs[c.ID] = c
+	return nil
+}
+
+func (s *Store) ListMessages(_ context.Context, convID, after string, limit int) ([]domain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.messages[convID]
+	start := 0
+	if after == "" {
+		start = max(0, len(all)-limit)
+	} else {
+		start = len(all) // after が見つからなければ空
+		for i, m := range all {
+			if m.ID == after {
+				start = i + 1
+				break
+			}
+		}
+	}
+	end := min(len(all), start+limit)
+	return append([]domain.Message{}, all[start:end]...), nil
+}
+
+func (s *Store) MarkRead(_ context.Context, convID string, role domain.Role, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.convs[convID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if role == domain.RoleBuyer {
+		c.BuyerReadAt = &at
+	} else {
+		c.SellerReadAt = &at
+	}
+	s.convs[convID] = c
 	return nil
 }

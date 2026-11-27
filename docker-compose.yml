@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:3306:3306" # 外部に公開しない
     volumes:
       - ./db/migrations/000001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./db/migrations/000002_dm.up.sql:/docker-entrypoint-initdb.d/002_dm.sql:ro
       - db-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
