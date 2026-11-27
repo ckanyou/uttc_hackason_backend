@@ -19,6 +19,8 @@ type Options struct {
 	Logger         *slog.Logger
 	AllowedOrigins []string
 	Production     bool // HSTS と X-Forwarded-For の信頼
+	// AI は nil なら無効。Limits が nil ならここで既定値を入れる。
+	AI *httpapi.AIDeps
 }
 
 // Handler は外側から:
@@ -26,9 +28,16 @@ type Options struct {
 func Handler(ctx context.Context, o Options) http.Handler {
 	ipLimits := middleware.NewRateLimiter(20, 40, 100_000)   // 1 IP あたり毎秒20回・瞬間40回
 	writeLimits := middleware.NewRateLimiter(2, 10, 100_000) // 書き込みは1ユーザー毎秒2回・瞬間10回
-	go sweep(ctx, ipLimits, writeLimits)
+	limiters := []*middleware.RateLimiter{ipLimits, writeLimits}
+	if o.AI != nil && o.AI.Limits == nil {
+		o.AI.Limits = middleware.NewRateLimiter(0.2, 5, 100_000) // AI は1ユーザー瞬間5回、その後は5秒に1回
+	}
+	if o.AI != nil {
+		limiters = append(limiters, o.AI.Limits)
+	}
+	go sweep(ctx, limiters...)
 
-	api := httpapi.New(o.Service, o.Logger, writeLimits)
+	api := httpapi.New(o.Service, o.Logger, writeLimits, o.AI)
 	return middleware.Chain(middleware.RecordRoute(api.Routes()),
 		middleware.Recover(o.Logger),
 		middleware.SecurityHeaders(o.Production),

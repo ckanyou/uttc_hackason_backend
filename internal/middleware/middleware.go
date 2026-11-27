@@ -158,7 +158,9 @@ func CORS(allowed []string) Middleware {
 				h.Set("Timing-Allow-Origin", origin)
 				if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 					h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
-					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match")
+					// X-After: DM の新着確認の起点。URL に入れると URL が毎回変わり、事前確認（OPTIONS）の
+					// キャッシュが効かなくなるので、ヘッダーで受け取る（URL を固定して事前確認を2時間に1回にする）
+					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-After")
 					h.Set("Access-Control-Max-Age", "7200")
 					w.WriteHeader(http.StatusNoContent)
 					return

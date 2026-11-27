@@ -1,0 +1,105 @@
+package usecase
+
+import (
+	"context"
+
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+)
+
+const (
+	maxConversations = 50
+	defaultMessages  = 50
+	maxMessages      = 100
+)
+
+// StartConversation は商品について出品者との会話を始める（既にあればそれを返す）。
+// 話しかけられるのは出品者以外。出品者は届いた会話に返信する。
+func (s *Service) StartConversation(ctx context.Context, u domain.User, itemID string) (domain.Conversation, error) {
+	if !domain.IsValidID(itemID) {
+		return domain.Conversation{}, domain.ErrNotFound
+	}
+	it, err := s.store.GetItem(ctx, itemID)
+	if err != nil {
+		return domain.Conversation{}, err
+	}
+	if it.Status == domain.ItemDraft || it.Status == domain.ItemHidden {
+		return domain.Conversation{}, domain.ErrNotFound
+	}
+	if it.SellerID == u.ID {
+		return domain.Conversation{}, domain.ErrForbidden
+	}
+	now := s.now()
+	return s.store.CreateConversation(ctx, domain.Conversation{
+		ID: domain.NewID(), ItemID: it.ID, BuyerID: u.ID, SellerID: it.SellerID,
+		LastMessageAt: now, CreatedAt: now,
+	})
+}
+
+func (s *Service) Conversations(ctx context.Context, u domain.User) ([]domain.ConversationSummary, error) {
+	return s.store.ListConversations(ctx, u.ID, maxConversations)
+}
+
+// member は当事者なら会話と立場を返す。当事者でなければ「存在しない」と同じ扱いにする
+// （他人の会話 ID を総当たりしても、存在するかどうかが分からない）。
+func (s *Service) member(ctx context.Context, u domain.User, id string) (domain.Conversation, domain.Role, error) {
+	if !domain.IsValidID(id) {
+		return domain.Conversation{}, "", domain.ErrNotFound
+	}
+	c, err := s.store.GetConversation(ctx, id)
+	if err != nil {
+		return domain.Conversation{}, "", err
+	}
+	role, ok := c.RoleIn(u.ID)
+	if !ok {
+		return domain.Conversation{}, "", domain.ErrNotFound
+	}
+	return c, role, nil
+}
+
+// ConversationView は会話を開いたときの情報。
+type ConversationView struct {
+	Conversation domain.Conversation `json:"conversation"`
+	Role         domain.Role         `json:"role"`
+	Messages     []domain.Message    `json:"messages"`
+}
+
+// Messages は after より後のメッセージ（after が空なら最新分）を返し、相手からの新着があれば既読にする。
+// 新着の確認は数秒おきに呼ばれるので、何も変わらなければ書き込みをしない。
+func (s *Service) Messages(ctx context.Context, u domain.User, id, after string, limit int) (ConversationView, error) {
+	c, role, err := s.member(ctx, u, id)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	if after != "" && !domain.IsValidID(after) {
+		return ConversationView{}, domain.ErrNotFound
+	}
+	if limit <= 0 || limit > maxMessages {
+		limit = defaultMessages
+	}
+	ms, err := s.store.ListMessages(ctx, id, after, limit)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	if c.UnreadFor(u.ID) {
+		if err := s.store.MarkRead(ctx, id, role, s.now()); err != nil {
+			return ConversationView{}, err
+		}
+	}
+	return ConversationView{Conversation: c, Role: role, Messages: ms}, nil
+}
+
+func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body string) (domain.Message, error) {
+	_, role, err := s.member(ctx, u, id)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	body, err = domain.NormalizeMessage(body)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	m := domain.Message{ID: domain.NewID(), ConversationID: id, SenderID: u.ID, Body: body, CreatedAt: s.now()}
+	if err := s.store.AddMessage(ctx, m, role); err != nil {
+		return domain.Message{}, err
+	}
+	return m, nil
+}

@@ -19,10 +19,12 @@ type API struct {
 	svc         *usecase.Service
 	log         *slog.Logger
 	writeLimits *middleware.RateLimiter
+	ai          *AIDeps
 }
 
-func New(svc *usecase.Service, log *slog.Logger, writeLimits *middleware.RateLimiter) *API {
-	return &API{svc: svc, log: log, writeLimits: writeLimits}
+// New の aiDeps は nil でもよい（AI のエンドポイントが 503 を返す）。
+func New(svc *usecase.Service, log *slog.Logger, writeLimits *middleware.RateLimiter, aiDeps *AIDeps) *API {
+	return &API{svc: svc, log: log, writeLimits: writeLimits, ai: aiDeps}
 }
 
 // Routes は全エンドポイント。Go 1.22 以降の ServeMux のメソッド・パス変数を使う。
@@ -40,7 +42,8 @@ func (a *API) Routes() *http.ServeMux {
 		})
 	}
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	// Cloud Run は末尾が z のパス（/healthz など）を予約していてアプリに届かないので /health にする。
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -54,6 +57,15 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
+
+	// DM
+	mux.Handle("POST /api/v1/conversations", write(a.startConversation))
+	mux.HandleFunc("GET /api/v1/conversations", a.listConversations)
+	mux.HandleFunc("GET /api/v1/conversations/{id}/messages", a.listMessages)
+	mux.Handle("POST /api/v1/conversations/{id}/messages", write(a.sendMessage))
+
+	// AI（回数制限は aiDescribe の中で、ユーザーごとに別枠で行う）
+	mux.HandleFunc("POST /api/v1/ai/item-description", a.aiDescribe)
 
 	mux.HandleFunc("GET /api/v1/transactions/{id}", a.getTransaction)
 	mux.Handle("POST /api/v1/transactions/{id}/{action}", write(a.actTransaction))
