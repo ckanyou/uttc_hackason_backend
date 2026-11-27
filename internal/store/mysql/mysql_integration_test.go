@@ -334,3 +334,25 @@ func TestJapaneseSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestCountBadges(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	c, _ := s.CreateConversation(ctx, domain.Conversation{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, SellerID: seller.ID, LastMessageAt: now, CreatedAt: now})
+	if err := s.AddMessage(ctx, domain.Message{ID: domain.NewID(), ConversationID: c.ID, SenderID: buyer.ID, Body: "x", CreatedAt: now}, domain.RoleBuyer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.CountBadges(ctx, seller.ID)
+	if err != nil || sb != (domain.Badges{UnreadMessages: 1, MyTurn: 1}) {
+		t.Fatalf("seller: %+v %v", sb, err)
+	}
+	if bb, _ := s.CountBadges(ctx, buyer.ID); bb != (domain.Badges{}) {
+		t.Fatalf("buyer: %+v", bb)
+	}
+}

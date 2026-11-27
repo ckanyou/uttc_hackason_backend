@@ -371,3 +371,20 @@ func matchesAll(it domain.Item, terms []string) bool {
 	}
 	return true
 }
+
+func (s *Store) CountBadges(_ context.Context, userID string) (domain.Badges, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b domain.Badges
+	for _, c := range s.convs {
+		if c.UnreadFor(userID) {
+			b.UnreadMessages++
+		}
+	}
+	for _, t := range s.txs {
+		if role, err := t.RoleOf(userID); err == nil && t.Status.WaitingOn() == role {
+			b.MyTurn++
+		}
+	}
+	return b, nil
+}

@@ -56,6 +56,7 @@ func (a *API) Routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
+	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
 
 	// DM

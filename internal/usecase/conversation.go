@@ -103,3 +103,7 @@ func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body strin
 	}
 	return m, nil
 }
+
+func (s *Service) Badges(ctx context.Context, u domain.User) (domain.Badges, error) {
+	return s.store.CountBadges(ctx, u.ID)
+}
