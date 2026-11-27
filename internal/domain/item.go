@@ -124,3 +124,8 @@ func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
 	}
 	return nil
 }
+
+// Conditions は状態の選択肢（良い順）。
+func Conditions() []Condition {
+	return []Condition{CondNew, CondLikeNew, CondGood, CondFair, CondPoor, CondBad}
+}

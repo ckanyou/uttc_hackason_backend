@@ -6,16 +6,21 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
 )
 
 // AIDeps は AI 機能に必要なもの。nil なら AI のエンドポイントは 503 を返す。
 type AIDeps struct {
-	Gen    ai.Generator
+	Gen ai.Generator
+	// Attrs があれば、説明文と並行してカテゴリ・状態・価格も提案する（nil なら提案しない）
+	Attrs  ai.AttributeSuggester
 	Images *ai.ImageFetcher
 	// Limits は1ユーザーあたりの回数制限。生成は書き込みより高くつくので別枠で厳しくする。
 	Limits *middleware.RateLimiter
@@ -32,11 +37,14 @@ type describeRequest struct {
 	Condition  domain.Condition `json:"condition"`
 	Notes      string           `json:"notes"`
 	Images     []string         `json:"images"`
+	// Autofill が true なら、カテゴリ・状態・価格の提案も返す（event: attributes）
+	Autofill bool `json:"autofill"`
 }
 
 // aiDescribe は商品説明の下書きを SSE で返す。
 //
 //	data: "生成された文字"   … 何回か続く（JSON 文字列なので改行も安全に運べる）
+//	event: attributes       … autofill のとき1回。{"categoryId","condition","price","priceReason"}
 //	event: done             … 正常終了
 //	event: error            … 途中で失敗（data に {"error": "..."}）
 //
@@ -93,6 +101,12 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 	}
 	fetched := time.Since(start)
 
+	// カテゴリ・状態・価格の提案は、説明文と同時に別の問い合わせで作る（待ち時間を足し算にしない）
+	var attrs <-chan ai.Attributes
+	if req.Autofill && a.ai.Attrs != nil {
+		attrs = a.startAttributes(r, in)
+	}
+
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
@@ -100,6 +114,28 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	_ = rc.Flush()
+
+	var mu sync.Mutex // 説明文とカテゴリ等の提案は別の goroutine から届くので、書き込みを1つずつにする
+	write := func(format string, args ...any) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, err := fmt.Fprintf(w, format, args...); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	attrsSent := make(chan struct{})
+	if attrs != nil {
+		go func() {
+			defer close(attrsSent)
+			if v, ok := <-attrs; ok {
+				b, _ := json.Marshal(v)
+				_ = write("event: attributes\ndata: %s\n\n", b)
+			}
+		}()
+	} else {
+		close(attrsSent)
+	}
 
 	var first time.Duration
 	chars := 0
@@ -109,12 +145,10 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 		}
 		chars += len([]rune(s))
 		b, _ := json.Marshal(s)
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
-			return err // 画面を閉じられたら生成も止める（無駄な課金をしない）
-		}
-		return rc.Flush()
+		return write("data: %s\n\n", b) // 画面を閉じられたら失敗し、生成も止まる（無駄な課金をしない）
 	})
 	err = a.ai.Gen.StreamDescription(r.Context(), in, emit)
+	<-attrsSent // 提案がまだなら届くまで待つ（リクエストの期限が来れば打ち切られる）
 	a.log.InfoContext(r.Context(), "ai describe",
 		"images", len(in.Images), "chars", chars,
 		"fetch_ms", fetched.Milliseconds(), "first_ms", first.Milliseconds(), "total_ms", time.Since(start).Milliseconds(),
@@ -126,10 +160,47 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 		} else {
 			a.log.ErrorContext(r.Context(), "ai describe failed", "err", err.Error())
 		}
-		_, _ = fmt.Fprintf(w, "event: error\ndata: {\"error\":%s}\n\n", strconv.Quote(code))
-		_ = rc.Flush()
+		_ = write("event: error\ndata: {\"error\":%s}\n\n", strconv.Quote(code))
 		return
 	}
-	_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
-	_ = rc.Flush()
+	_ = write("event: done\ndata: {}\n\n")
+}
+
+// startAttributes は提案を別の goroutine で作り、できたら1回だけ送る。失敗したら何も送らずに閉じる
+// （説明文の生成は続ける。提案は補助なので、失敗しても画面の操作は止めない）。
+func (a *API) startAttributes(r *http.Request, in ai.DescribeInput) <-chan ai.Attributes {
+	out := make(chan ai.Attributes, 1)
+	ctx := r.Context()
+	go func() {
+		defer close(out)
+		ain := ai.AttributesInput{DescribeInput: in}
+		if cs, err := a.svc.Categories(ctx); err == nil {
+			for _, c := range cs {
+				ain.Categories = append(ain.Categories, ai.Choice{ID: c.ID, Label: c.Name})
+			}
+		}
+		for _, c := range domain.Conditions() {
+			ain.Conditions = append(ain.Conditions, ai.Choice{ID: string(c), Label: conditionLabels[c]})
+		}
+		// 価格の参考: 商品名の先頭の語で、このアプリの似た商品を探す（売れたものも含む）
+		if terms := usecase.SearchTerms(in.Title); len(terms) > 0 {
+			q := strings.Join(terms[:min(2, len(terms))], " ")
+			if items, err := a.svc.ListItems(ctx, usecase.ItemFilter{Query: q, Limit: 8}); err == nil {
+				for _, it := range items {
+					ain.Comparables = append(ain.Comparables, ai.Comparable{Title: it.Title, Price: it.Price, Sold: it.Status == domain.ItemSold})
+				}
+			}
+		}
+		start := time.Now()
+		v, err := a.ai.Attrs.SuggestAttributes(ctx, ain)
+		a.log.InfoContext(ctx, "ai attributes", "ms", time.Since(start).Milliseconds(), "comparables", len(ain.Comparables), "ok", err == nil)
+		if err != nil {
+			if ctx.Err() == nil {
+				a.log.ErrorContext(ctx, "ai attributes failed", "err", err.Error())
+			}
+			return
+		}
+		out <- v
+	}()
+	return out
 }
