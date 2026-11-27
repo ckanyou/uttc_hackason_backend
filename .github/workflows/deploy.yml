@@ -59,12 +59,12 @@ jobs:
             --cpu-boost \
             --concurrency 80 \
             --allow-unauthenticated \
-            --set-env-vars "^;^APP_ENV=production;FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }};IMAGE_BUCKET=${{ vars.IMAGE_BUCKET }};ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS }}" \
+            --set-env-vars "^;^APP_ENV=production;FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }};IMAGE_BUCKET=${{ vars.IMAGE_BUCKET }};ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS }};AI_PROJECT=${{ vars.GCP_PROJECT_ID }}" \
             --set-secrets "DATABASE_DSN=database-dsn:latest" \
             --quiet
 
       - name: Smoke test
         run: |
           URL=$(gcloud run services describe "${{ vars.CLOUD_RUN_SERVICE }}" --region "$REGION" --format 'value(status.url)')
-          curl -fsS --retry 5 --retry-delay 3 "$URL/healthz"
+          curl -fsS --retry 5 --retry-delay 3 "$URL/health"
           curl -fsS "$URL/api/v1/categories" > /dev/null
