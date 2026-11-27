@@ -57,10 +57,13 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/items", a.listItems)
 	mux.HandleFunc("GET /api/v1/items/{id}", a.getItem)
 	mux.Handle("POST /api/v1/items", write(a.createItem))
+	mux.Handle("PATCH /api/v1/items/{id}", write(a.updateItem))
+	mux.Handle("DELETE /api/v1/items/{id}", write(a.hideItem))
 	mux.Handle("POST /api/v1/items/{id}/purchase", write(a.purchase))
 
 	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
+	mux.HandleFunc("GET /api/v1/users/me/items", a.myItems)
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
 
@@ -184,6 +187,52 @@ func (a *API) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, it, private)
+}
+
+func (a *API) updateItem(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var in domain.NewItemInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	it, err := a.svc.UpdateItem(r.Context(), u, r.PathValue("id"), in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, it, private)
+}
+
+func (a *API) hideItem(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	if err := a.svc.HideItem(r.Context(), u, r.PathValue("id")); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) myItems(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	items, err := a.svc.MyItems(r.Context(), u)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, privateRevalidate)
 }
 
 func (a *API) purchase(w http.ResponseWriter, r *http.Request) {

@@ -15,7 +15,8 @@ type ItemFilter struct {
 	Campus     string
 	MinPrice   int
 	MaxPrice   int
-	OnSale     bool // 販売中だけ（取引中・売り切れを除く）
+	OnSale     bool   // 販売中だけ（取引中・売り切れを除く）
+	SellerID   string // その人の出品だけ（マイページ用。索引 seller_id, created_at）
 	Limit      int
 	Cursor     *Cursor
 }
@@ -36,6 +37,10 @@ type Store interface {
 	ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSummary, error)
 	GetItem(ctx context.Context, id string) (domain.Item, error)
 	CreateItem(ctx context.Context, it domain.Item) error
+	// UpdateItem は出品中で、出品者が本人のときだけ更新する（画像は入れ替え）。条件に合わなければ domain.ErrConflict。
+	UpdateItem(ctx context.Context, it domain.Item) error
+	// HideItem は出品中で本人のときだけ取り下げる（status を hidden に。取引の記録は残す）。
+	HideItem(ctx context.Context, id, sellerID string, at time.Time) error
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
 	// 出品中でなければ domain.ErrConflict、自分の商品なら domain.ErrForbidden。

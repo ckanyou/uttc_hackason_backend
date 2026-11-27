@@ -96,6 +96,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MinPrice > 0 && it.Price < f.MinPrice:
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.OnSale && it.Status != domain.ItemOnSale:
+		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case !matchesAll(it, usecase.SearchTerms(f.Query)):
 		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:
@@ -371,6 +372,31 @@ func matchesAll(it domain.Item, terms []string) bool {
 		}
 	}
 	return true
+}
+
+func (s *Store) UpdateItem(_ context.Context, it domain.Item) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.items[it.ID]
+	if !ok || cur.SellerID != it.SellerID || cur.Status != domain.ItemOnSale {
+		return domain.ErrConflict
+	}
+	it.Status, it.CreatedAt, it.LikeCount = cur.Status, cur.CreatedAt, cur.LikeCount
+	it.Images = append([]string(nil), it.Images...)
+	s.items[it.ID] = it
+	return nil
+}
+
+func (s *Store) HideItem(_ context.Context, id, sellerID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, ok := s.items[id]
+	if !ok || it.SellerID != sellerID || it.Status != domain.ItemOnSale {
+		return domain.ErrConflict
+	}
+	it.Status, it.UpdatedAt = domain.ItemHidden, at
+	s.items[id] = it
+	return nil
 }
 
 const maxPerfKept = 20_000 // メモリモードでも計測が増え続けない

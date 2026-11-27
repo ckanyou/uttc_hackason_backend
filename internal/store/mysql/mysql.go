@@ -130,6 +130,10 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 		where = append(where, "MATCH(i.title, i.description) AGAINST (? IN BOOLEAN MODE)")
 		args = append(args, strings.Join(phrases, " "))
 	}
+	if f.SellerID != "" {
+		where = append(where, "i.seller_id = ?")
+		args = append(args, f.SellerID)
+	}
 	if f.CategoryID != "" {
 		where = append(where, "i.category_id = ?")
 		args = append(args, f.CategoryID)
@@ -211,6 +215,42 @@ status, campus, course_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?
 		}
 		return nil
 	})
+}
+
+func (s *Store) UpdateItem(ctx context.Context, it domain.Item) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		// 出品中・本人のときだけ。購入と同時に押されても、どちらか一方だけが通る（購入は FOR UPDATE で行をロックする）
+		res, err := tx.ExecContext(ctx, `UPDATE items SET category_id = ?, title = ?, description = ?, price = ?, item_condition = ?, updated_at = ?
+WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
+			it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.UpdatedAt, it.ID, it.SellerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.ErrConflict
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM item_images WHERE item_id = ?`, it.ID); err != nil {
+			return err
+		}
+		for i, u := range it.Images {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, i, u); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) HideItem(ctx context.Context, id, sellerID string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE items SET status = 'hidden', updated_at = ? WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
+		at, id, sellerID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrConflict
+	}
+	return nil
 }
 
 // ---- transactions ----
