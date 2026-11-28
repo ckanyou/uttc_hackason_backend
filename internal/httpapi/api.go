@@ -147,7 +147,9 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		MinPrice:   atoi(q.Get("min")),
 		MaxPrice:   atoi(q.Get("max")),
 		OnSale:     q.Get("onSale") == "1",
-		Limit:      atoi(q.Get("limit")),
+		// exclude は ID の形だけ確かめる（不正な値は無視して、除かない）
+		ExcludeSellerID: validIDOrEmpty(q.Get("exclude")),
+		Limit:           atoi(q.Get("limit")),
 	}
 	if len([]rune(f.Query)) > 100 {
 		a.writeError(w, r, errBadRequest)
@@ -436,6 +438,13 @@ func (a *API) transactionConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- helpers ----
+
+func validIDOrEmpty(s string) string {
+	if domain.IsValidID(s) {
+		return s
+	}
+	return ""
+}
 
 func atoi(s string) int {
 	n, err := strconv.Atoi(s)

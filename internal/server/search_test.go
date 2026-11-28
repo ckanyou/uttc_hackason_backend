@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,24 @@ func TestSearchAndFilters(t *testing.T) {
 	}
 	if b := get("category=" + catID + "&q=入門"); !strings.Contains(b, "代数学入門") {
 		t.Errorf("カテゴリ+語: %s", b)
+	}
+}
+
+func TestListExcludesSeller(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:me")
+	register(t, srv, "dev:other")
+	mine := createItem(t, srv, "dev:me")
+	theirs := createItem(t, srv, "dev:other")
+	_, b := do(t, srv, "GET", "/api/v1/users/me", "dev:me", nil, nil)
+	var me struct{ ID string }
+	_ = json.Unmarshal(b, &me)
+	_, b = do(t, srv, "GET", "/api/v1/items?exclude="+me.ID, "", nil, nil)
+	if strings.Contains(string(b), mine) || !strings.Contains(string(b), theirs) {
+		t.Fatalf("exclude: %s", b)
+	}
+	// 不正な値は無視（除かない）
+	if _, b := do(t, srv, "GET", "/api/v1/items?exclude=%27%20OR%201%3D1", "", nil, nil); !strings.Contains(string(b), mine) {
+		t.Fatalf("bad exclude: %s", b)
 	}
 }
