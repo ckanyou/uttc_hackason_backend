@@ -255,11 +255,7 @@ func TestReviewsAndTransactionList(t *testing.T) {
 	if got, _ := s.GetTransaction(ctx, tx.ID); got.Status != domain.TxBuyerReviewed {
 		t.Fatalf("評価の保存に失敗したら状態も進まない: %s", got.Status)
 	}
-	// 範囲外の評価は CHECK 制約でも弾く（アプリの検証をすり抜けても DB が守る）
-	bad := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: seller.ID, RevieweeID: buyer.ID, Rating: 9, CreatedAt: now}
-	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxBuyerReviewed, domain.TxCompleted, domain.ItemSold, bad); err == nil {
-		t.Fatal("rating 9 must be rejected by CHECK")
-	}
+	// 評価（rating）の範囲の CHECK は 000004 で外した（新しい取引コメントは rating = 0。アプリはもう rating を受け付けない）
 	rs, err := s.ListReviews(ctx, tx.ID)
 	if err != nil || len(rs) != 1 || rs[0].Comment != "良い" {
 		t.Fatalf("reviews: %+v %v", rs, err)
