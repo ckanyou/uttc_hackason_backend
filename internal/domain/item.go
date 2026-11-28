@@ -54,8 +54,10 @@ type Item struct {
 	CourseCode  string     `json:"courseCode,omitempty"`
 	LikeCount   int        `json:"likeCount"`
 	Images      []string   `json:"images"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
+	// Thumbnail は一覧用の小さい画像（1枚目を長辺480pxに縮めたもの）。無ければ一覧は1枚目をそのまま使う
+	Thumbnail string    `json:"thumbnail,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // ItemSummary は一覧用の軽い表現（必要な項目だけ返して転送量を減らす）。
@@ -79,6 +81,8 @@ type NewItemInput struct {
 	Campus      string    `json:"campus"`
 	CourseCode  string    `json:"courseCode"`
 	Images      []string  `json:"images"`
+	// Thumbnail は任意。1枚目の画像を一覧用に縮めたもの（自分たちのストレージの URL だけ）
+	Thumbnail string `json:"thumbnail"`
 }
 
 var validCampus = map[string]bool{"": true, "komaba": true, "hongo": true, "kashiwa": true}
@@ -115,6 +119,12 @@ func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
 	}
 	if len(in.Images) == 0 || len(in.Images) > MaxImages {
 		return invalid("images", "画像は1〜4枚です")
+	}
+	if in.Thumbnail != "" {
+		u, err := url.Parse(in.Thumbnail)
+		if err != nil || u.Scheme != "https" || len(in.Thumbnail) > 1024 || (isOwnImage != nil && !isOwnImage(in.Thumbnail)) {
+			return invalid("thumbnail", "画像が不正です")
+		}
 	}
 	for _, img := range in.Images {
 		u, err := url.Parse(img)

@@ -48,11 +48,12 @@ func (s *Store) GetConversation(ctx context.Context, id string) (domain.Conversa
 
 // listConvPart は「自分が buyer の会話」「自分が seller の会話」のどちらか。
 // OR でまとめると索引が効かないので、それぞれ索引（buyer_id / seller_id, last_message_at）で引いて UNION ALL する。
-const listConvPart = `SELECT c.id, c.item_id, i.title, COALESCE(im.url, '') AS thumb, c.buyer_id, c.seller_id,
+const listConvPart = `SELECT c.id, c.item_id, i.title, COALESCE(th.url, im.url, '') AS thumb, c.buyer_id, c.seller_id,
   ub.nickname AS buyer_nick, us.nickname AS seller_nick, c.last_message, COALESCE(c.last_sender_id, '') AS last_sender,
   c.last_message_at, c.buyer_read_at, c.seller_read_at, c.created_at
 FROM conversations c
 JOIN items i ON i.id = c.item_id
+LEFT JOIN item_images th ON th.item_id = c.item_id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = c.item_id AND im.position = 0
 JOIN users ub ON ub.id = c.buyer_id
 JOIN users us ON us.id = c.seller_id

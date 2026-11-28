@@ -95,9 +95,30 @@ func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
 
 // ---- items ----
 
+// thumbPosition は一覧用の小さい画像を置く item_images.position。
+// 列を足すマイグレーション（手作業で本番に流す必要があり、コードより先に流し忘れると一覧が壊れる）を避け、
+// 既存の表の使っていない番号（画像は 0〜3）に置く。一覧は「小さい画像 → 無ければ1枚目」の順で使う。
+const thumbPosition = 255
+
+// insertImages は画像（0〜3）と小さい画像（255）を入れる。
+func insertImages(ctx context.Context, tx *sql.Tx, it domain.Item) error {
+	for i, u := range it.Images {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, i, u); err != nil {
+			return err
+		}
+	}
+	if it.Thumbnail != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, thumbPosition, it.Thumbnail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 const (
-	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(im.url, ''), i.like_count, i.created_at
+	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at
 FROM items i
+LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
 WHERE `
 	listItemsTail = `
@@ -183,18 +204,23 @@ campus, course_code, like_count, created_at, updated_at FROM items WHERE id = ?`
 	if err != nil {
 		return domain.Item{}, notFound(err)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT url FROM item_images WHERE item_id = ? ORDER BY position`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT position, url FROM item_images WHERE item_id = ? ORDER BY position`, id)
 	if err != nil {
 		return domain.Item{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	it.Images = []string{}
 	for rows.Next() {
+		var pos int
 		var u string
-		if err := rows.Scan(&u); err != nil {
+		if err := rows.Scan(&pos, &u); err != nil {
 			return domain.Item{}, err
 		}
-		it.Images = append(it.Images, u)
+		if pos == thumbPosition {
+			it.Thumbnail = u
+		} else {
+			it.Images = append(it.Images, u)
+		}
 	}
 	return it, rows.Err()
 }
@@ -208,12 +234,7 @@ status, campus, course_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?
 		if err != nil {
 			return err
 		}
-		for i, u := range it.Images {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, i, u); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertImages(ctx, tx, it)
 	})
 }
 
@@ -232,12 +253,7 @@ WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
 		if _, err := tx.ExecContext(ctx, `DELETE FROM item_images WHERE item_id = ?`, it.ID); err != nil {
 			return err
 		}
-		for i, u := range it.Images {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO item_images (item_id, position, url) VALUES (?, ?, ?)`, it.ID, i, u); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertImages(ctx, tx, it)
 	})
 }
 

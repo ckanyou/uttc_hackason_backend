@@ -62,9 +62,10 @@ func (s *Store) IsLiked(ctx context.Context, userID, itemID string) (bool, error
 }
 
 func (s *Store) LikedItems(ctx context.Context, userID string, limit int) ([]domain.ItemSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.title, i.price, i.status, COALESCE(im.url, ''), i.like_count, i.created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at
 FROM likes l
 JOIN items i ON i.id = l.item_id AND i.status IN ('on_sale', 'trading', 'sold')
+LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
 WHERE l.user_id = ?
 ORDER BY l.created_at DESC
