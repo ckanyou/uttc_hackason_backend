@@ -7,9 +7,10 @@ import (
 )
 
 // 購入者として・出品者としての一覧。立場ごとに索引（buyer_id / seller_id, created_at）を使う固定の SQL を2つ用意する。
-const listTxHead = `SELECT t.id, t.item_id, i.title, COALESCE(im.url, ''), o.id, o.nickname, t.price, t.status, t.updated_at
+const listTxHead = `SELECT t.id, t.item_id, i.title, COALESCE(th.url, im.url, ''), o.id, o.nickname, t.price, t.status, t.updated_at
 FROM transactions t
 JOIN items i ON i.id = t.item_id
+LEFT JOIN item_images th ON th.item_id = t.item_id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = t.item_id AND im.position = 0
 `
 

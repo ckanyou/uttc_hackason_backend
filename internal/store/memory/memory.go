@@ -122,8 +122,8 @@ func beforeCursor(it domain.Item, c *usecase.Cursor) bool {
 }
 
 func summarize(it domain.Item) domain.ItemSummary {
-	thumb := ""
-	if len(it.Images) > 0 {
+	thumb := it.Thumbnail
+	if thumb == "" && len(it.Images) > 0 {
 		thumb = it.Images[0]
 	}
 	return domain.ItemSummary{ID: it.ID, Title: it.Title, Price: it.Price, Status: it.Status,

@@ -531,3 +531,33 @@ func TestProfileStatsAndReceivedReviews(t *testing.T) {
 		t.Fatalf("updated: %+v", u)
 	}
 }
+
+func TestThumbnailRow(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller := user(t, s)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	it := domain.Item{ID: domain.NewID(), SellerID: seller.ID, CategoryID: catID, Title: "小さい画像のテスト",
+		Description: "x", Price: 1000, Condition: domain.CondGood, Status: domain.ItemOnSale,
+		Images: []string{"https://img.test/a.webp", "https://img.test/b.webp"}, Thumbnail: "https://img.test/t.webp",
+		CreatedAt: now, UpdatedAt: now}
+	if err := s.CreateItem(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetItem(ctx, it.ID)
+	if err != nil || len(got.Images) != 2 || got.Thumbnail != "https://img.test/t.webp" {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+	list, _ := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, Limit: 10})
+	if len(list) != 1 || list[0].Thumbnail != "https://img.test/t.webp" {
+		t.Fatalf("list: %+v", list)
+	}
+	// 小さい画像を外して更新すると、一覧は1枚目に戻る
+	it.Thumbnail, it.UpdatedAt = "", now.Add(time.Second)
+	if err := s.UpdateItem(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, Limit: 10}); list[0].Thumbnail != "https://img.test/a.webp" {
+		t.Fatalf("fallback: %+v", list)
+	}
+}

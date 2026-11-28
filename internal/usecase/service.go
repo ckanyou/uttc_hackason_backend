@@ -182,7 +182,7 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 		ID: domain.NewID(), SellerID: seller.ID, CategoryID: in.CategoryID,
 		Title: in.Title, Description: in.Description, Price: in.Price, Condition: in.Condition,
 		Status: domain.ItemOnSale, Campus: in.Campus, CourseCode: in.CourseCode,
-		Images: in.Images, CreatedAt: now, UpdatedAt: now,
+		Images: in.Images, Thumbnail: in.Thumbnail, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreateItem(ctx, it); err != nil {
 		return domain.Item{}, err
@@ -200,8 +200,8 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 	if err := in.Validate(s.isOwnImage); err != nil {
 		return domain.Item{}, err
 	}
-	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images =
-		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images
+	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images, it.Thumbnail =
+		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail
 	it.UpdatedAt = s.now().UTC()
 	if err := s.store.UpdateItem(ctx, it); err != nil {
 		return domain.Item{}, err
