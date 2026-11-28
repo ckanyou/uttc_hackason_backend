@@ -17,6 +17,7 @@ const (
 
 // QAInput は商品への質問。商品情報は出品者が書いたもので、質問は閲覧者が書いたもの。どちらも信用しない前提で扱う。
 type QAInput struct {
+	Lang        string // "en" なら英語で答える
 	Question    string
 	Title       string
 	Description string
@@ -71,7 +72,7 @@ func BuildQAText(in QAInput) string {
 }
 
 func (v *Vertex) StreamAnswer(ctx context.Context, in QAInput, emit func(string) error) error {
-	return v.stream(ctx, qaPrompt, withImages(BuildQAText(in), in.Images), map[string]any{
+	return v.stream(ctx, withLang(qaPrompt, in.Lang), withImages(BuildQAText(in), in.Images), map[string]any{
 		"temperature":     0.2, // 事実だけを答えるので、言い回しのばらつきは小さく
 		"maxOutputTokens": 512,
 		"thinkingConfig":  map[string]any{"thinkingLevel": "MINIMAL"},

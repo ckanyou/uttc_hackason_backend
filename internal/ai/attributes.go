@@ -132,7 +132,7 @@ func (v *Vertex) SuggestAttributes(ctx context.Context, in AttributesInput) (Att
 		return out
 	}
 	var a Attributes
-	err := v.generateJSON(ctx, attributesPrompt, parts, 0.2, 256, map[string]any{
+	err := v.generateJSON(ctx, withLang(attributesPrompt, in.Lang), parts, 0.2, 256, map[string]any{
 		"type": "OBJECT",
 		"properties": map[string]any{
 			// 選択肢を enum で縛るので、存在しないカテゴリを答えられない

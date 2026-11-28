@@ -26,6 +26,7 @@ type NegotiationMessage struct {
 }
 
 type NegotiationInput struct {
+	Lang        string // "en" なら下書きと根拠を英語で書く
 	Role        string // "buyer" または "seller"（相談している本人の立場）
 	Title       string
 	Category    string
@@ -141,7 +142,7 @@ func (a NegotiationAdvice) Sanitize(in NegotiationInput) NegotiationAdvice {
 
 func (v *Vertex) AdviseNegotiation(ctx context.Context, in NegotiationInput) (NegotiationAdvice, error) {
 	var a NegotiationAdvice
-	err := v.generateJSON(ctx, negotiationPrompt, []part{{Text: BuildNegotiationText(in)}}, 0.3, 512, map[string]any{
+	err := v.generateJSON(ctx, withLang(negotiationPrompt, in.Lang), []part{{Text: BuildNegotiationText(in)}}, 0.3, 512, map[string]any{
 		"type": "OBJECT",
 		"properties": map[string]any{
 			"offer":   map[string]any{"type": "INTEGER"},

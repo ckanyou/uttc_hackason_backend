@@ -105,3 +105,26 @@ func TestNegotiationSanitize(t *testing.T) {
 		t.Fatalf("text: %s", txt)
 	}
 }
+
+func TestEnglishOutputIsRequested(t *testing.T) {
+	if withLang("指示", "") != "指示" {
+		t.Fatal("japanese must stay as is")
+	}
+	if got := withLang("指示", LangEN); !strings.Contains(got, "英語で書く") || !strings.Contains(got, "【不明】") {
+		t.Fatal(got)
+	}
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"level\":\"ok\",\"reasons\":[]}"}]}}]}`))
+	}))
+	defer srv.Close()
+	v := &Vertex{Project: "p", Location: "global", Model: "m", Token: staticToken("tok"), HTTP: srv.Client(), BaseURL: srv.URL}
+	if _, err := v.CheckItem(context.Background(), CheckInput{Lang: LangEN, Title: "watch", Price: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "英語で書く") {
+		t.Fatal("english note must be in the system prompt")
+	}
+}

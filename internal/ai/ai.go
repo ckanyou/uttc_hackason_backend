@@ -36,6 +36,7 @@ type Image struct {
 
 // DescribeInput は説明文の下書きに使う情報。どれも出品者の入力で、信用しない前提で扱う。
 type DescribeInput struct {
+	Lang      string // "en" なら英語で書く（空は日本語）
 	Title     string
 	Category  string // カテゴリ名（サーバー側で ID から引いたもの）
 	Condition string // 表示用のラベル

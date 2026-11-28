@@ -119,7 +119,7 @@ func (a *API) aiItemCheck(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errBadRequest)
 		return
 	}
-	in := ai.CheckInput{Title: req.Title, Description: req.Description, Price: req.Price, Condition: conditionLabels[domain.Condition(req.Condition)]}
+	in := ai.CheckInput{Lang: langOf(r), Title: req.Title, Description: req.Description, Price: req.Price, Condition: conditionLabels[domain.Condition(req.Condition)]}
 	if cs, err := a.svc.Categories(r.Context()); err == nil {
 		for _, c := range cs {
 			if c.ID == req.CategoryID {

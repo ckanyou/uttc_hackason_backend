@@ -85,6 +85,7 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := ai.DescribeInput{
+		Lang:  langOf(r),
 		Title: req.Title, Condition: conditionLabels[req.Condition],
 		Notes: req.Notes, ImageURLs: req.Images,
 	}
