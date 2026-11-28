@@ -24,7 +24,7 @@ func TestAppCheckModes(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	run := func(mode, method, path, tok string) int {
 		h := AppCheck(mode, fakeAppCheck{}, log)(ok)
-		req := httptest.NewRequest(method, path, nil)
+		req := httptest.NewRequestWithContext(context.Background(), method, path, nil)
 		if tok != "" {
 			req.Header.Set("X-Firebase-AppCheck", tok)
 		}
