@@ -217,6 +217,9 @@ func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string
 		return domain.Transaction{}, err
 	}
 	s.firstPage.Clear()
+	if it, err := s.store.GetItem(ctx, itemID); err == nil {
+		s.notify(ctx, it.SellerID, buyer, domain.Notification{Type: domain.NotifyPurchase, ItemID: it.ID, ItemTitle: it.Title, TransactionID: tx.ID})
+	}
 	return tx, nil
 }
 
@@ -268,5 +271,12 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 	}
 	tx.Status, tx.UpdatedAt = next, s.now().UTC()
 	s.firstPage.Clear()
+	if review != nil {
+		n := domain.Notification{Type: domain.NotifyReview, ItemID: tx.ItemID, TransactionID: tx.ID}
+		if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
+			n.ItemTitle = it.Title
+		}
+		s.notify(ctx, review.RevieweeID, user, n)
+	}
 	return tx, nil
 }

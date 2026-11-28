@@ -408,3 +408,85 @@ func TestCountBadges(t *testing.T) {
 		t.Fatalf("buyer: %+v", bb)
 	}
 }
+
+func TestLikesCommentsNotifications(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, fan := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// 同時に押しても like_count は行数と一致する
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, _, err := s.SetLike(ctx, fan.ID, it.ID, true, now); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	n, changed, err := s.SetLike(ctx, fan.ID, it.ID, true, now)
+	if err != nil || n != 1 || changed {
+		t.Fatalf("like again: n=%d changed=%v %v", n, changed, err)
+	}
+	if ok, _ := s.IsLiked(ctx, fan.ID, it.ID); !ok {
+		t.Fatal("IsLiked")
+	}
+	liked, err := s.LikedItems(ctx, fan.ID, 10)
+	if err != nil || len(liked) != 1 || liked[0].Thumbnail != "https://img.test/a.webp" || liked[0].LikeCount != 1 {
+		t.Fatalf("liked items: %+v %v", liked, err)
+	}
+	if n, changed, _ := s.SetLike(ctx, fan.ID, it.ID, false, now); n != 0 || !changed {
+		t.Fatalf("unlike: %d %v", n, changed)
+	}
+	if n, changed, _ := s.SetLike(ctx, fan.ID, it.ID, false, now); n != 0 || changed {
+		t.Fatalf("unlike twice must not go negative: %d %v", n, changed)
+	}
+
+	for i, body := range []string{"一つ目", "二つ目", "三つ目"} {
+		c := domain.Comment{ID: domain.NewID(), ItemID: it.ID, UserID: fan.ID, Body: body, CreatedAt: now.Add(time.Duration(i) * time.Second)}
+		if err := s.AddComment(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs, err := s.ListComments(ctx, it.ID, 2)
+	if err != nil || len(cs) != 2 || cs[0].Body != "二つ目" || cs[1].Body != "三つ目" || cs[0].Nickname != "test" {
+		t.Fatalf("latest 2, oldest first: %+v %v", cs, err)
+	}
+	if err := s.DeleteComment(ctx, cs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetComment(ctx, cs[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("deleted: %v", err)
+	}
+	if err := s.DeleteComment(ctx, cs[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("delete twice: %v", err)
+	}
+
+	for i, typ := range []domain.NotificationType{domain.NotifyLike, domain.NotifyComment} {
+		n := domain.Notification{ID: domain.NewID(), UserID: seller.ID, Type: typ, ItemID: it.ID, ItemTitle: it.Title,
+			ActorID: fan.ID, ActorNickname: "ファン", CreatedAt: now.Add(time.Duration(i) * time.Second)}
+		if err := s.AddNotification(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ns, err := s.ListNotifications(ctx, seller.ID, 10)
+	if err != nil || len(ns) != 2 || ns[0].Type != domain.NotifyComment || ns[0].ActorNickname != "ファン" || ns[0].ItemTitle != it.Title || ns[0].Read {
+		t.Fatalf("notifications: %+v %v", ns, err)
+	}
+	if b, _ := s.CountBadges(ctx, seller.ID); b.Notifications != 2 {
+		t.Fatalf("badge: %+v", b)
+	}
+	if err := s.MarkNotificationsRead(ctx, seller.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := s.CountBadges(ctx, seller.ID); b.Notifications != 0 {
+		t.Fatalf("badge after read: %+v", b)
+	}
+	if ns, _ := s.ListNotifications(ctx, seller.ID, 10); !ns[0].Read {
+		t.Fatal("must be read")
+	}
+}

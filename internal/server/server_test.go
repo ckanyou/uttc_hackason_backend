@@ -276,3 +276,64 @@ func TestNoRoutesEndingInZ(t *testing.T) {
 		}
 	}
 }
+
+func TestLikesCommentsNotificationsHTTP(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:fan")
+	id := createItem(t, srv, "dev:seller")
+
+	if resp, _ := do(t, srv, "PUT", "/api/v1/items/"+id+"/like", "", nil, nil); resp.StatusCode != 401 {
+		t.Fatalf("like without login: %d", resp.StatusCode)
+	}
+	resp, b := do(t, srv, "PUT", "/api/v1/items/"+id+"/like", "dev:fan", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"liked":true`) || !strings.Contains(string(b), `"likeCount":1`) {
+		t.Fatalf("like: %d %s", resp.StatusCode, b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/items/"+id+"/like", "dev:fan", nil, nil); !strings.Contains(string(b), `"liked":true`) {
+		t.Fatalf("like state: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/likes", "dev:fan", nil, nil); !strings.Contains(string(b), id) {
+		t.Fatalf("my likes: %s", b)
+	}
+
+	if resp, _ := do(t, srv, "POST", "/api/v1/items/"+id+"/comments", "dev:fan", map[string]string{"body": ""}, nil); resp.StatusCode != 400 {
+		t.Fatalf("empty comment: %d", resp.StatusCode)
+	}
+	resp, b = do(t, srv, "POST", "/api/v1/items/"+id+"/comments", "dev:fan", map[string]string{"body": "<script>x</script>"}, nil)
+	if resp.StatusCode != 201 {
+		t.Fatalf("comment: %d %s", resp.StatusCode, b)
+	}
+	var c struct{ ID string }
+	_ = json.Unmarshal(b, &c)
+	// 誰でも読める。本文は JSON の文字列としてそのまま（HTML にしない）
+	if _, b := do(t, srv, "GET", "/api/v1/items/"+id+"/comments", "", nil, nil); !strings.Contains(string(b), `"nickname":"taro"`) {
+		t.Fatalf("comments: %s", b)
+	}
+
+	register(t, srv, "dev:stranger")
+	if resp, _ := do(t, srv, "DELETE", "/api/v1/comments/"+c.ID, "dev:stranger", nil, nil); resp.StatusCode != 404 {
+		t.Fatalf("stranger delete: %d", resp.StatusCode)
+	}
+
+	resp, b = do(t, srv, "GET", "/api/v1/users/me/badges", "dev:seller", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"notifications":2`) {
+		t.Fatalf("badges: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/notifications", "dev:seller", nil, nil); !strings.Contains(string(b), `"type":"comment"`) || !strings.Contains(string(b), `"type":"like"`) {
+		t.Fatalf("notifications: %s", b)
+	}
+	if resp, _ := do(t, srv, "POST", "/api/v1/notifications/read", "dev:seller", nil, nil); resp.StatusCode != 204 {
+		t.Fatalf("read: %d", resp.StatusCode)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/badges", "dev:seller", nil, nil); !strings.Contains(string(b), `"notifications":0`) {
+		t.Fatalf("badges after read: %s", b)
+	}
+	if resp, _ := do(t, srv, "DELETE", "/api/v1/comments/"+c.ID, "dev:fan", nil, nil); resp.StatusCode != 204 {
+		t.Fatalf("author delete: %d", resp.StatusCode)
+	}
+	resp, b = do(t, srv, "DELETE", "/api/v1/items/"+id+"/like", "dev:fan", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"likeCount":0`) {
+		t.Fatalf("unlike: %d %s", resp.StatusCode, b)
+	}
+}

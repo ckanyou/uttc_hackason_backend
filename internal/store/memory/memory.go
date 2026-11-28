@@ -21,10 +21,13 @@ type Store struct {
 	txs        map[string]domain.Transaction
 	txByItem   map[string]string
 	convs      map[string]domain.Conversation
-	convByKey  map[string]string           // item_id + buyer_id → 会話 ID
-	messages   map[string][]domain.Message // 会話 ID → 古い順
-	reviews    map[string][]domain.Review  // 取引 ID → 古い順
-	perf       []domain.PerfEvent          // 古い順。上限つき
+	convByKey  map[string]string                // item_id + buyer_id → 会話 ID
+	messages   map[string][]domain.Message      // 会話 ID → 古い順
+	reviews    map[string][]domain.Review       // 取引 ID → 古い順
+	perf       []domain.PerfEvent               // 古い順。上限つき
+	likes      map[[2]string]time.Time          // {user, item} → いいねした時刻
+	comments   map[string]domain.Comment        // ID → コメント
+	notifs     map[string][]domain.Notification // ユーザー ID → 古い順
 }
 
 func New(categories []domain.Category) *Store {
@@ -34,6 +37,7 @@ func New(categories []domain.Category) *Store {
 		txs: map[string]domain.Transaction{}, txByItem: map[string]string{},
 		convs: map[string]domain.Conversation{}, convByKey: map[string]string{}, messages: map[string][]domain.Message{},
 		reviews: map[string][]domain.Review{},
+		likes:   map[[2]string]time.Time{}, comments: map[string]domain.Comment{}, notifs: map[string][]domain.Notification{},
 	}
 }
 
@@ -435,6 +439,11 @@ func (s *Store) CountBadges(_ context.Context, userID string) (domain.Badges, er
 	for _, t := range s.txs {
 		if role, err := t.RoleOf(userID); err == nil && t.Status.WaitingOn() == role {
 			b.MyTurn++
+		}
+	}
+	for _, n := range s.notifs[userID] {
+		if !n.Read {
+			b.Notifications++
 		}
 	}
 	return b, nil
