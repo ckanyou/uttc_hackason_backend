@@ -3,16 +3,18 @@ package server
 
 import (
 	"context"
-	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
 	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
 	"github.com/ckanyou/uttc_hackason_backend/internal/cache"
+	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
+	"github.com/ckanyou/uttc_hackason_backend/internal/ws"
 )
 
 type Options struct {
@@ -52,9 +54,18 @@ func Handler(ctx context.Context, o Options) http.Handler {
 
 	api := httpapi.New(o.Service, o.Logger, writeLimits, o.AI)
 	api.TrustProxy = o.Production
+	allowed := map[string]bool{}
+	for _, origin := range o.AllowedOrigins {
+		allowed[origin] = true
+	}
+	api.SetSockets(&httpapi.SocketDeps{
+		Verifier: o.Verifier,
+		OriginOK: func(origin string) bool { return allowed[origin] }, // CORS と同じ許可リスト（Origin なしも断る）
+		Hub:      ws.NewHub[domain.Message](20),
+	})
 	limiters = append(limiters, api.PerfLimits())
 	go sweep(ctx, limiters...)
-	return middleware.Chain(middleware.RecordRoute(api.Routes()),
+	rest := middleware.Chain(middleware.RecordRoute(api.Routes()),
 		middleware.Recover(o.Logger),
 		middleware.SecurityHeaders(o.Production),
 		middleware.Observe(o.Logger),
@@ -65,6 +76,16 @@ func Handler(ctx context.Context, o Options) http.Handler {
 		middleware.Timeout(10*time.Second),
 		middleware.Authenticate(o.Verifier),
 	)
+	// WebSocket は長くつなぐので、期限・本文サイズ・ヘッダーでの認証は通さない（認証は最初の1通で行う）
+	socket := middleware.Chain(http.HandlerFunc(api.ChatSocket),
+		middleware.Recover(o.Logger),
+		middleware.Observe(o.Logger),
+		middleware.RateLimit(ipLimits, o.Production),
+	)
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/v1/conversations/{id}/ws", socket)
+	mux.Handle("/", rest)
+	return mux
 }
 
 // sweep は使われなくなったレート制限のキーを1分ごとに消す。ctx が終われば止まる（goroutine を取り残さない）。

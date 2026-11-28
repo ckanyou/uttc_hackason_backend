@@ -24,7 +24,13 @@ type Service struct {
 	firstPage  *cache.TTL[string, []domain.ItemSummary]
 	perfCache  *cache.TTL[string, []domain.PerfStat]
 	userByUID  *cache.TTL[string, domain.User]
+
+	// onMessage は DM が保存されたあとに呼ぶ（WebSocket で相手にすぐ届けるため。nil なら何もしない）
+	onMessage func(domain.Message)
 }
+
+// OnMessage は DM が保存されたときの通知先を登録する（配信の仕組みは外側が持ち、ここは知らない）。
+func (s *Service) OnMessage(f func(domain.Message)) { s.onMessage = f }
 
 func NewService(store Store, isOwnImage domain.ImageURLChecker) *Service {
 	return &Service{

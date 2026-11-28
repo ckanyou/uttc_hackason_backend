@@ -56,6 +56,12 @@ func (s *Service) member(ctx context.Context, u domain.User, id string) (domain.
 	return c, role, nil
 }
 
+// ConversationMember は当事者なら会話を返す（WebSocket で購読してよいかの確認）。当事者でなければ ErrNotFound。
+func (s *Service) ConversationMember(ctx context.Context, u domain.User, id string) (domain.Conversation, error) {
+	c, _, err := s.member(ctx, u, id)
+	return c, err
+}
+
 // ConversationView は会話を開いたときの情報。
 type ConversationView struct {
 	Conversation domain.Conversation `json:"conversation"`
@@ -100,6 +106,9 @@ func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body strin
 	m := domain.Message{ID: domain.NewID(), ConversationID: id, SenderID: u.ID, Body: body, CreatedAt: s.now()}
 	if err := s.store.AddMessage(ctx, m, role); err != nil {
 		return domain.Message{}, err
+	}
+	if s.onMessage != nil {
+		s.onMessage(m)
 	}
 	return m, nil
 }
