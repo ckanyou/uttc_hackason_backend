@@ -23,6 +23,9 @@ type Options struct {
 	Production     bool // HSTS と X-Forwarded-For の信頼
 	// AI は nil なら無効。Limits が nil ならここで既定値を入れる。
 	AI *httpapi.AIDeps
+	// AppCheckMode は off / monitor / enforce。AppCheck は検証器（off なら nil でよい）
+	AppCheckMode string
+	AppCheck     middleware.AppCheckVerifier
 }
 
 // Handler は外側から:
@@ -54,6 +57,7 @@ func Handler(ctx context.Context, o Options) http.Handler {
 		middleware.Observe(o.Logger),
 		middleware.CORS(o.AllowedOrigins),
 		middleware.RateLimit(ipLimits, o.Production),
+		middleware.AppCheck(o.AppCheckMode, o.AppCheck, o.Logger),
 		middleware.LimitBody(1<<20),
 		middleware.Timeout(10*time.Second),
 		middleware.Authenticate(o.Verifier),

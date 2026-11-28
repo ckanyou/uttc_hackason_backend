@@ -20,6 +20,7 @@ import (
 	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
+	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
 	"github.com/ckanyou/uttc_hackason_backend/internal/server"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/memory"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/mysql"
@@ -39,6 +40,8 @@ type config struct {
 	production     bool
 	dsn            string
 	firebaseProj   string
+	appCheckMode   string // off / monitor / enforce
+	projectNum     string // App Check の検証に使う Firebase のプロジェクト番号（数字）
 	imageBucket    string
 	allowedOrigins []string
 	aiProject      string // Vertex AI を呼ぶプロジェクト。空なら本番では AI 無効、開発では固定文を返す
@@ -52,6 +55,8 @@ func loadConfig() (config, error) {
 		production:   getenv("APP_ENV", "development") == "production",
 		dsn:          os.Getenv("DATABASE_DSN"),
 		firebaseProj: os.Getenv("FIREBASE_PROJECT_ID"),
+		appCheckMode: getenv("APP_CHECK_MODE", "off"),
+		projectNum:   os.Getenv("FIREBASE_PROJECT_NUMBER"),
 		imageBucket:  os.Getenv("IMAGE_BUCKET"),
 		aiProject:    os.Getenv("AI_PROJECT"),
 		aiLocation:   getenv("AI_LOCATION", "global"),
@@ -74,6 +79,15 @@ func loadConfig() (config, error) {
 		case len(c.allowedOrigins) == 0:
 			return c, errors.New("ALLOWED_ORIGINS is required in production")
 		}
+	}
+	switch c.appCheckMode {
+	case "off":
+	case "monitor", "enforce":
+		if c.projectNum == "" || strings.Trim(c.projectNum, "0123456789") != "" {
+			return c, errors.New("FIREBASE_PROJECT_NUMBER (digits) is required when APP_CHECK_MODE is monitor or enforce")
+		}
+	default:
+		return c, errors.New("APP_CHECK_MODE must be off, monitor or enforce")
 	}
 	if c.dsn != "" && (!strings.Contains(c.dsn, "parseTime=true") || !strings.Contains(c.dsn, "loc=UTC")) {
 		return c, errors.New("DATABASE_DSN must contain parseTime=true and loc=UTC")
@@ -154,6 +168,8 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: cfg.allowedOrigins,
 		Production:     cfg.production,
 		AI:             aiDeps,
+		AppCheckMode:   cfg.appCheckMode,
+		AppCheck:       appCheckVerifier(cfg),
 	})
 	srv := &http.Server{
 		Addr:              ":" + cfg.port,
@@ -221,4 +237,12 @@ func demoStore() *memory.Store {
 		})
 	}
 	return st
+}
+
+// appCheckVerifier は off のとき nil（検証しない）。
+func appCheckVerifier(cfg config) middleware.AppCheckVerifier {
+	if cfg.appCheckMode == "off" {
+		return nil
+	}
+	return auth.NewAppCheckVerifier(cfg.projectNum)
 }
