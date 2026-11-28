@@ -38,7 +38,9 @@ type fixedChecker struct {
 	err error
 }
 
-func (f fixedChecker) CheckItem(context.Context, ai.CheckInput) (ai.Assessment, error) { return f.a, f.err }
+func (f fixedChecker) CheckItem(context.Context, ai.CheckInput) (ai.Assessment, error) {
+	return f.a, f.err
+}
 
 func newAIMoreServer(t *testing.T, s ai.SearchInterpreter, c ai.ItemChecker) *httptest.Server {
 	t.Helper()
