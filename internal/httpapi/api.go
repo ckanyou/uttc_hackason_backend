@@ -76,7 +76,10 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/me/items", a.myItems)
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
+	mux.Handle("PATCH /api/v1/users/me", write(a.updateMe))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
+	mux.HandleFunc("GET /api/v1/users/{id}/items", a.userItems)
+	mux.HandleFunc("GET /api/v1/users/{id}/reviews", a.userReviews)
 
 	// 速さの計測（送るのはログイン不要。集計は誰でも見られる）
 	mux.HandleFunc("POST /api/v1/perf", a.recordPerf)
@@ -291,12 +294,49 @@ func (a *API) registerMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getUser(w http.ResponseWriter, r *http.Request) {
-	u, err := a.svc.User(r.Context(), r.PathValue("id"))
+	p, err := a.svc.Profile(r.Context(), r.PathValue("id"))
 	if err != nil {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, u, noCache)
+	writeJSON(w, r, http.StatusOK, p, noCache)
+}
+
+func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var in domain.ProfileInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	u, err = a.svc.UpdateProfile(r.Context(), u, in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, u, private)
+}
+
+func (a *API) userItems(w http.ResponseWriter, r *http.Request) {
+	items, err := a.svc.UserItems(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, noCache)
+}
+
+func (a *API) userReviews(w http.ResponseWriter, r *http.Request) {
+	rs, err := a.svc.ReceivedReviews(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"reviews": rs}, noCache)
 }
 
 // ---- transactions ----

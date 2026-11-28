@@ -337,3 +337,30 @@ func TestLikesCommentsNotificationsHTTP(t *testing.T) {
 		t.Fatalf("unlike: %d %s", resp.StatusCode, b)
 	}
 }
+
+func TestProfileHTTP(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:alice")
+	resp, b := do(t, srv, "PATCH", "/api/v1/users/me", "dev:alice", map[string]string{"nickname": "アリス", "bio": "よろしく"}, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"nickname":"アリス"`) {
+		t.Fatalf("update: %d %s", resp.StatusCode, b)
+	}
+	var me struct{ ID string }
+	_ = json.Unmarshal(b, &me)
+	if resp, _ := do(t, srv, "PATCH", "/api/v1/users/me", "", map[string]string{"nickname": "x"}, nil); resp.StatusCode != 401 {
+		t.Fatalf("no login: %d", resp.StatusCode)
+	}
+	if resp, _ := do(t, srv, "PATCH", "/api/v1/users/me", "dev:alice", map[string]string{"nickname": "x", "avatarUrl": "javascript:alert(1)"}, nil); resp.StatusCode != 400 {
+		t.Fatalf("bad avatar: %d", resp.StatusCode)
+	}
+	// 他人からも見える。Firebase の UID は出さない
+	resp, b = do(t, srv, "GET", "/api/v1/users/"+me.ID, "", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"bio":"よろしく"`) || !strings.Contains(string(b), `"ratings":{"good":0`) || strings.Contains(string(b), "alice") {
+		t.Fatalf("profile: %d %s", resp.StatusCode, b)
+	}
+	for _, p := range []string{"/items", "/reviews"} {
+		if resp, b := do(t, srv, "GET", "/api/v1/users/"+me.ID+p, "", nil, nil); resp.StatusCode != 200 || strings.Contains(string(b), "null") {
+			t.Fatalf("%s: %d %s", p, resp.StatusCode, b)
+		}
+	}
+}

@@ -490,3 +490,44 @@ func TestLikesCommentsNotifications(t *testing.T) {
 		t.Fatal("must be read")
 	}
 }
+
+func TestProfileStatsAndReceivedReviews(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxHandedOver, domain.ItemTrading, nil); err != nil {
+		t.Fatal(err)
+	}
+	r1 := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: buyer.ID, RevieweeID: seller.ID, Rating: 3, Comment: "良い", CreatedAt: now}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxHandedOver, domain.TxBuyerReviewed, domain.ItemTrading, r1); err != nil {
+		t.Fatal(err)
+	}
+	r2 := &domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: seller.ID, RevieweeID: buyer.ID, Rating: 2, CreatedAt: now}
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxBuyerReviewed, domain.TxCompleted, domain.ItemSold, r2); err != nil {
+		t.Fatal(err)
+	}
+	r, sold, onSale, err := s.UserStats(ctx, seller.ID)
+	if err != nil || r != (domain.Ratings{Good: 1}) || sold != 1 || onSale != 1 {
+		t.Fatalf("stats: %+v sold=%d onSale=%d %v", r, sold, onSale, err)
+	}
+	rs, err := s.ReceivedReviews(ctx, seller.ID, 10)
+	if err != nil || len(rs) != 1 || rs[0].As != domain.RoleSeller || rs[0].ItemTitle != it.Title || rs[0].ReviewerNickname != "test" {
+		t.Fatalf("received: %+v %v", rs, err)
+	}
+	if rs, _ := s.ReceivedReviews(ctx, buyer.ID, 10); len(rs) != 1 || rs[0].As != domain.RoleBuyer {
+		t.Fatalf("buyer received: %+v", rs)
+	}
+	if err := s.UpdateProfile(ctx, seller.ID, domain.ProfileInput{Nickname: "新しい", Bio: "自己紹介", AvatarURL: "https://img.test/a.webp"}); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.UserByID(ctx, seller.ID); u.Nickname != "新しい" || u.Bio != "自己紹介" || u.AvatarURL != "https://img.test/a.webp" {
+		t.Fatalf("updated: %+v", u)
+	}
+}

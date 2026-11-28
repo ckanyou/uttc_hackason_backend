@@ -81,6 +81,46 @@ func (s *Service) User(ctx context.Context, id string) (domain.User, error) {
 	return s.store.UserByID(ctx, id)
 }
 
+// Profile は誰でも見られるプロフィール（評価と実績つき）。
+func (s *Service) Profile(ctx context.Context, id string) (domain.Profile, error) {
+	u, err := s.User(ctx, id)
+	if err != nil {
+		return domain.Profile{}, err
+	}
+	r, sold, onSale, err := s.store.UserStats(ctx, id)
+	if err != nil {
+		return domain.Profile{}, err
+	}
+	return domain.Profile{User: u, Ratings: r, Sold: sold, OnSale: onSale}, nil
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, u domain.User, in domain.ProfileInput) (domain.User, error) {
+	if err := in.Validate(s.isOwnImage); err != nil {
+		return domain.User{}, err
+	}
+	if err := s.store.UpdateProfile(ctx, u.ID, in); err != nil {
+		return domain.User{}, err
+	}
+	u.Nickname, u.Bio, u.AvatarURL = in.Nickname, in.Bio, in.AvatarURL
+	s.userByUID.Set(u.FirebaseUID, u) // 次のリクエストから新しい名前で動く
+	return u, nil
+}
+
+// UserItems はその人の出品（出品中・取引中・売り切れ）。
+func (s *Service) UserItems(ctx context.Context, id string) ([]domain.ItemSummary, error) {
+	if !domain.IsValidID(id) {
+		return nil, domain.ErrNotFound
+	}
+	return s.store.ListItems(ctx, ItemFilter{SellerID: id, Limit: maxLimit})
+}
+
+func (s *Service) ReceivedReviews(ctx context.Context, id string) ([]domain.ReceivedReview, error) {
+	if _, err := s.User(ctx, id); err != nil {
+		return nil, err
+	}
+	return s.store.ReceivedReviews(ctx, id, 30)
+}
+
 // ---- 商品 ----
 
 func (s *Service) Categories(ctx context.Context) ([]domain.Category, error) {
