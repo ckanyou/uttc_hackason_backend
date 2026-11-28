@@ -130,7 +130,7 @@ func (v *Vertex) MarketPrice(ctx context.Context, in DescribeInput) (MarketPrice
 	}{
 		generateRequest: generateRequest{
 			Contents:          []content{{Role: "user", Parts: parts}},
-			SystemInstruction: content{Parts: []part{{Text: marketPrompt}}},
+			SystemInstruction: content{Parts: []part{{Text: withLang(marketPrompt, in.Lang)}}},
 			GenerationConfig: map[string]any{
 				"temperature":     0.2,
 				"maxOutputTokens": 512,

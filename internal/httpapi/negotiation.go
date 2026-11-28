@@ -36,6 +36,7 @@ func (a *API) aiNegotiation(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	it := nc.Item
 	in := ai.NegotiationInput{
+		Lang: langOf(r),
 		Role: string(nc.Role), Title: it.Title, Condition: conditionLabels[it.Condition], Description: it.Description,
 		ListPrice: it.Price, DaysListed: int(time.Since(it.CreatedAt).Hours() / 24), Likes: it.LikeCount,
 	}
@@ -49,7 +50,7 @@ func (a *API) aiNegotiation(w http.ResponseWriter, r *http.Request) {
 	for _, m := range nc.Messages {
 		in.Messages = append(in.Messages, ai.NegotiationMessage{FromMe: m.SenderID == u.ID, Body: m.Body})
 	}
-	in.Market = a.marketFor(ctx, it.ID, ai.DescribeInput{Title: it.Title, Category: in.Category, Condition: in.Condition})
+	in.Market = a.marketFor(ctx, it.ID+"|"+in.Lang, ai.DescribeInput{Lang: in.Lang, Title: it.Title, Category: in.Category, Condition: in.Condition})
 	adv, err := a.ai.Negotiator.AdviseNegotiation(ctx, in)
 	a.log.InfoContext(ctx, "ai negotiation", "role", in.Role, "ms", time.Since(start).Milliseconds(), "market", in.Market != nil, "ok", err == nil)
 	if err != nil {
@@ -65,11 +66,11 @@ func (a *API) aiNegotiation(w http.ResponseWriter, r *http.Request) {
 }
 
 // marketFor は商品の相場を覚えている分から返し、無ければ調べて覚える。調べられなければ nil（相場なしで提案する）。
-func (a *API) marketFor(ctx context.Context, itemID string, in ai.DescribeInput) *ai.MarketPrice {
+func (a *API) marketFor(ctx context.Context, key string, in ai.DescribeInput) *ai.MarketPrice {
 	if a.ai.Market == nil {
 		return nil
 	}
-	if m, ok := a.ai.MarketCache.Get(itemID); ok {
+	if m, ok := a.ai.MarketCache.Get(key); ok {
 		return &m
 	}
 	m, err := a.ai.Market.MarketPrice(ctx, in)
@@ -79,6 +80,6 @@ func (a *API) marketFor(ctx context.Context, itemID string, in ai.DescribeInput)
 		}
 		return nil
 	}
-	a.ai.MarketCache.Set(itemID, m)
+	a.ai.MarketCache.Set(key, m)
 	return &m
 }

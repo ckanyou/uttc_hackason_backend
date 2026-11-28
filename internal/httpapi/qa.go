@@ -21,10 +21,21 @@ var statusLabels = map[domain.ItemStatus]string{
 // qaKey は答えを覚えておくときのキー。商品が更新されたら（updated_at が変われば）別のキーになるので、
 // 古い説明に基づいた答えを返さない。質問は表記の揺れ（空白・末尾の？・大文字小文字）をそろえる。
 // 日本語の質問は空白の有無が意味を変えないので、空白はすべて除く。
-func qaKey(it domain.Item, q string) string {
+func qaKey(it domain.Item, lang, q string) string {
 	q = strings.ToLower(strings.Join(strings.Fields(q), ""))
 	q = strings.TrimRight(q, "?？。 ")
-	return it.ID + "|" + strconv.FormatInt(it.UpdatedAt.UnixNano(), 36) + "|" + q
+	return it.ID + "|" + strconv.FormatInt(it.UpdatedAt.UnixNano(), 36) + "|" + lang + "|" + q
+}
+
+// langOf は画面の言語（Accept-Language の最初の言語が英語なら "en"、それ以外は日本語の ""）。
+// フロントは選んだ言語をこのヘッダーで送る。
+func langOf(r *http.Request) string {
+	first, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
+	first, _, _ = strings.Cut(strings.TrimSpace(first), ";")
+	if strings.HasPrefix(strings.ToLower(first), "en") {
+		return ai.LangEN
+	}
+	return ""
 }
 
 // sse は SSE を1つずつ書き込む（複数の goroutine から呼んでも混ざらない）。
@@ -86,7 +97,7 @@ func (a *API) aiQA(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	in := ai.QAInput{Question: req.Question}
+	in := ai.QAInput{Lang: langOf(r), Question: req.Question}
 	if err := in.Validate(); err != nil {
 		writeJSON(w, r, http.StatusBadRequest, errorBody{Error: "invalid", Field: "question", Message: err.Error()}, private)
 		return
@@ -98,7 +109,7 @@ func (a *API) aiQA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// よくある質問は覚えた答えを即座に返す（Gemini を呼ばないので速く、回数制限も消費しない）
-	key := qaKey(it, in.Question)
+	key := qaKey(it, in.Lang, in.Question)
 	if cached, ok := a.ai.QACache.Get(key); ok {
 		s := startSSE(w)
 		_ = s.text(cached)

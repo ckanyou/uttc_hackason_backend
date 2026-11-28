@@ -19,6 +19,7 @@ var levelRank = map[string]int{LevelOK: 0, LevelCaution: 1, LevelNG: 2}
 
 // CheckInput は出品前のチェックに使う情報（画像は使わない。速さと費用のため）。
 type CheckInput struct {
+	Lang        string // "en" なら理由を英語で書く
 	Title       string
 	Description string
 	Category    string // カテゴリ名
@@ -167,7 +168,7 @@ func (v *Vertex) CheckItem(ctx context.Context, in CheckInput) (Assessment, erro
 	for _, img := range in.Images {
 		parts = append(parts, part{InlineData: &inlineData{MIMEType: img.MIMEType, Data: base64.StdEncoding.EncodeToString(img.Data)}})
 	}
-	err := v.generateJSON(ctx, checkPrompt, parts, 0, 256, map[string]any{
+	err := v.generateJSON(ctx, withLang(checkPrompt, in.Lang), parts, 0, 256, map[string]any{
 		"type": "OBJECT",
 		"properties": map[string]any{
 			"level":   map[string]any{"type": "STRING", "enum": []string{LevelOK, LevelCaution, LevelNG}},

@@ -69,7 +69,7 @@ type streamChunk struct {
 }
 
 func (v *Vertex) StreamDescription(ctx context.Context, in DescribeInput, emit func(string) error) error {
-	return v.stream(ctx, systemPrompt, withImages(BuildUserText(in), in.Images), map[string]any{
+	return v.stream(ctx, withLang(systemPrompt, in.Lang), withImages(BuildUserText(in), in.Images), map[string]any{
 		"temperature":     0.6,
 		"maxOutputTokens": 1024,
 		// 説明文は深い推論がいらないので、考える時間を最小にして最初の文字を早く出す
