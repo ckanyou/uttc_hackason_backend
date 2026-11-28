@@ -233,6 +233,7 @@ func demoStore() *memory.Store {
 			ID: domain.NewID(), SellerID: seller.ID, CategoryID: x.cat, Title: x.t,
 			Description: "デモ用の商品です。", Price: x.p, Condition: domain.CondGood,
 			Status: domain.ItemOnSale, Images: []string{},
+			Shipping:  domain.Shipping{Payer: domain.PayerSeller, Method: domain.ShipAnonymous, From: "東京都", Days: domain.Ship1to2},
 			CreatedAt: created, UpdatedAt: created,
 		})
 	}
