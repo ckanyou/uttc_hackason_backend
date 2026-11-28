@@ -42,6 +42,9 @@ func Handler(ctx context.Context, o Options) http.Handler {
 		if o.AI.QACache == nil {
 			o.AI.QACache = cache.NewTTL[string, string](10*time.Minute, 2000) // 同じ商品への同じ質問を10分覚える（上限2000件）
 		}
+		if o.AI.MarketCache == nil {
+			o.AI.MarketCache = cache.NewTTL[string, ai.MarketPrice](30*time.Minute, 2000) // 同じ商品の相場を30分覚える
+		}
 		if o.AI.SearchCache == nil {
 			o.AI.SearchCache = cache.NewTTL[string, ai.SearchIntent](10*time.Minute, 2000) // 同じ検索文を10分覚える（誰が送っても同じ答え）
 		}

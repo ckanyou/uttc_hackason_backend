@@ -35,6 +35,9 @@ type AIDeps struct {
 	SearchCache *cache.TTL[string, ai.SearchIntent]
 	// Checker は出品前の AI チェック（nil なら決まった語の判定だけ）
 	Checker ai.ItemChecker
+	// Negotiator は値下げ交渉の補助（nil なら 503）。MarketCache は商品ごとの相場を覚える場所（検索の回数と待ち時間を減らす）
+	Negotiator  ai.Negotiator
+	MarketCache *cache.TTL[string, ai.MarketPrice]
 }
 
 var conditionLabels = map[domain.Condition]string{
