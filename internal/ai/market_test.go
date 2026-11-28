@@ -58,3 +58,25 @@ func TestVertexMarketUsesSearchAndReturnsSources(t *testing.T) {
 		t.Fatalf("sources: https only, deduped: %+v", m.Sources)
 	}
 }
+
+func TestVertexCheckSendsPhotos(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		resp, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{
+			map[string]any{"text": `{"level":"caution","reasons":["写真に角の傷が見えますが、状態が「新品・未使用」です"]}`},
+		}}}}})
+		_, _ = w.Write(resp)
+	}))
+	defer srv.Close()
+	v := &Vertex{Project: "p", Location: "global", Model: "m", Token: staticToken("tok"), HTTP: srv.Client(), BaseURL: srv.URL}
+	a, err := v.CheckItem(context.Background(), CheckInput{Title: "腕時計", Condition: "新品・未使用", Price: 5000,
+		Images: []Image{{MIMEType: "image/webp", Data: []byte("x")}}})
+	if err != nil || a.Level != LevelCaution {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if !strings.Contains(body, `"inlineData"`) || !strings.Contains(body, "写真: 1枚") || !strings.Contains(body, "状態: 新品・未使用") {
+		t.Fatalf("photo and condition must be sent: %.300s", body)
+	}
+}

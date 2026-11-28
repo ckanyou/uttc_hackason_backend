@@ -107,6 +107,10 @@ func TestAIItemCheck(t *testing.T) {
 	if resp, _ := do(t, srv, "POST", "/api/v1/ai/item-check", "dev:seller", map[string]any{"title": "", "description": ""}, nil); resp.StatusCode != 400 {
 		t.Fatalf("empty: %d", resp.StatusCode)
 	}
+	// 写真はこのアプリのストレージのものだけ（外の URL を取りに行かせない）
+	if resp, _ := do(t, srv, "POST", "/api/v1/ai/item-check", "dev:seller", map[string]any{"title": "腕時計", "images": []string{"https://evil.example/a.jpg"}}, nil); resp.StatusCode != 400 {
+		t.Fatalf("external image: %d", resp.StatusCode)
+	}
 	// AI が落ちていても、決まった語の判定は返る
 	srv2 := newAIMoreServer(t, nil, fixedChecker{err: errors.New("down")})
 	register(t, srv2, "dev:seller")
