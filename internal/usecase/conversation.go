@@ -107,3 +107,33 @@ func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body strin
 func (s *Service) Badges(ctx context.Context, u domain.User) (domain.Badges, error) {
 	return s.store.CountBadges(ctx, u.ID)
 }
+
+// NegotiationContext は値下げ交渉の相談に使う材料（当事者だけ。商品が出品中のときだけ）。
+type NegotiationContext struct {
+	Conversation domain.Conversation
+	Role         domain.Role
+	Item         domain.Item
+	Messages     []domain.Message
+}
+
+// negotiationMessages は相談に使う直近のメッセージの数。
+const negotiationMessages = 20
+
+func (s *Service) NegotiationContext(ctx context.Context, u domain.User, id string) (NegotiationContext, error) {
+	c, role, err := s.member(ctx, u, id)
+	if err != nil {
+		return NegotiationContext{}, err
+	}
+	it, err := s.store.GetItem(ctx, c.ItemID)
+	if err != nil {
+		return NegotiationContext{}, err
+	}
+	if it.Status != domain.ItemOnSale {
+		return NegotiationContext{}, domain.ErrConflict // 売れた後は交渉しない
+	}
+	ms, err := s.store.ListMessages(ctx, id, "", negotiationMessages)
+	if err != nil {
+		return NegotiationContext{}, err
+	}
+	return NegotiationContext{Conversation: c, Role: role, Item: it, Messages: ms}, nil
+}
