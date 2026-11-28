@@ -101,6 +101,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.OnSale && it.Status != domain.ItemOnSale:
 		case f.SellerID != "" && it.SellerID != f.SellerID:
+		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
 		case !matchesAll(it, usecase.SearchTerms(f.Query)):
 		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:

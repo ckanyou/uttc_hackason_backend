@@ -155,6 +155,10 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 		where = append(where, "i.seller_id = ?")
 		args = append(args, f.SellerID)
 	}
+	if f.ExcludeSellerID != "" {
+		where = append(where, "i.seller_id <> ?")
+		args = append(args, f.ExcludeSellerID)
+	}
 	if f.CategoryID != "" {
 		where = append(where, "i.category_id = ?")
 		args = append(args, f.CategoryID)

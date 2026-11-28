@@ -579,3 +579,21 @@ func TestPurchaseDetailsRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 }
+
+func TestListItemsExcludeSeller(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	me, other := user(t, s), user(t, s)
+	mine, theirs := item(t, s, me), item(t, s, other)
+	list, err := s.ListItems(ctx, usecase.ItemFilter{ExcludeSellerID: me.ID, Limit: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, it := range list {
+		seen[it.ID] = true
+	}
+	if seen[mine.ID] || !seen[theirs.ID] {
+		t.Fatalf("exclude: mine=%v theirs=%v", seen[mine.ID], seen[theirs.ID])
+	}
+}
