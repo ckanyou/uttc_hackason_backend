@@ -28,6 +28,11 @@ type AIDeps struct {
 	Images  *ai.ImageFetcher
 	// Limits は1ユーザーあたりの回数制限。生成は書き込みより高くつくので別枠で厳しくする。
 	Limits *middleware.RateLimiter
+	// Search は自然文検索（nil なら自然文をそのまま検索語にする）。SearchCache は同じ文の答えを覚える場所
+	Search      ai.SearchInterpreter
+	SearchCache *cache.TTL[string, ai.SearchIntent]
+	// Checker は出品前の AI チェック（nil なら決まった語の判定だけ）
+	Checker ai.ItemChecker
 }
 
 var conditionLabels = map[domain.Condition]string{
