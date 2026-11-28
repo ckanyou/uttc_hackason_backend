@@ -21,7 +21,7 @@ func TestSearchAndFilters(t *testing.T) {
 	create("線形代数の教科書", 1500)
 	create("代数学入門", 800)
 	sold := createItem(t, srv, "dev:seller") // 「微積分の教科書」1000円
-	do(t, srv, "POST", "/api/v1/items/"+sold+"/purchase", "dev:buyer", nil, nil)
+	do(t, srv, "POST", "/api/v1/items/"+sold+"/purchase", "dev:buyer", pinBody, nil)
 
 	get := func(qs string) string {
 		t.Helper()

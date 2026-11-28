@@ -28,14 +28,17 @@ const (
 )
 
 type Transaction struct {
-	ID        string    `json:"id"`
-	ItemID    string    `json:"itemId"`
-	BuyerID   string    `json:"buyerId"`
-	SellerID  string    `json:"sellerId"`
-	Price     int       `json:"price"`
-	Status    TxStatus  `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID       string   `json:"id"`
+	ItemID   string   `json:"itemId"`
+	BuyerID  string   `json:"buyerId"`
+	SellerID string   `json:"sellerId"`
+	Price    int      `json:"price"`
+	Status   TxStatus `json:"status"`
+	// 購入のときに選んだ支払方法と受け取り場所（当事者だけが見られる）
+	PaymentMethod PaymentMethod `json:"paymentMethod"`
+	DeliveryPlace string        `json:"deliveryPlace"`
+	CreatedAt     time.Time     `json:"createdAt"`
+	UpdatedAt     time.Time     `json:"updatedAt"`
 }
 
 // RoleOf はユーザーの取引上の役割を返す。当事者でなければ ErrForbidden。

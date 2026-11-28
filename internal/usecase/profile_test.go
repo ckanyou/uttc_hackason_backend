@@ -44,7 +44,7 @@ func TestProfileStatsAndReviews(t *testing.T) {
 	ctx := context.Background()
 	it := newItem(t, svc, seller)
 	newItem(t, svc, seller)
-	tx, _ := svc.Purchase(ctx, buyer, it.ID)
+	tx, _ := svc.Purchase(ctx, buyer, it.ID, pin)
 	steps := []struct {
 		u  domain.User
 		a  domain.TxAction

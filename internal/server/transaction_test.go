@@ -22,7 +22,7 @@ func TestTransactionPageFlow(t *testing.T) {
 	register(t, srv, "dev:seller")
 	register(t, srv, "dev:buyer")
 	itemID := createItem(t, srv, "dev:seller")
-	_, b := do(t, srv, "POST", "/api/v1/items/"+itemID+"/purchase", "dev:buyer", nil, nil)
+	_, b := do(t, srv, "POST", "/api/v1/items/"+itemID+"/purchase", "dev:buyer", pinBody, nil)
 	var tx domain.Transaction
 	_ = json.Unmarshal(b, &tx)
 	path := "/api/v1/transactions/" + tx.ID

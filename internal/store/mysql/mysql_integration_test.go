@@ -235,7 +235,8 @@ func TestReviewsAndTransactionList(t *testing.T) {
 	seller, buyer := user(t, s), user(t, s)
 	it := item(t, s, seller)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now})
+	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid,
+		PaymentMethod: domain.PayBank, DeliveryPlace: "柏キャンパス 図書館前", CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,5 +560,22 @@ func TestThumbnailRow(t *testing.T) {
 	}
 	if list, _ := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, Limit: 10}); list[0].Thumbnail != "https://img.test/a.webp" {
 		t.Fatalf("fallback: %+v", list)
+	}
+}
+
+func TestPurchaseDetailsRoundTrip(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid,
+		PaymentMethod: domain.PayApp, DeliveryPlace: "駒場キャンパス 正門前", CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTransaction(ctx, tx.ID)
+	if err != nil || got.PaymentMethod != domain.PayApp || got.DeliveryPlace != "駒場キャンパス 正門前" {
+		t.Fatalf("round trip: %+v %v", got, err)
 	}
 }

@@ -105,10 +105,10 @@ func TestHappyPath(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(b), id) {
 		t.Fatalf("list: %d %s", resp.StatusCode, b)
 	}
-	if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", nil, nil); resp.StatusCode != 201 {
+	if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", pinBody, nil); resp.StatusCode != 201 {
 		t.Fatalf("purchase: %d %s", resp.StatusCode, b)
 	}
-	if resp, _ := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", nil, nil); resp.StatusCode != 409 {
+	if resp, _ := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", pinBody, nil); resp.StatusCode != 409 {
 		t.Fatalf("second purchase must be 409, got %d", resp.StatusCode)
 	}
 }
@@ -148,7 +148,11 @@ func TestAuthAndAuthorization(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			resp, b := do(t, srv, c.method, strings.ReplaceAll(c.path, " ", "%20"), c.token, nil, nil)
+			var body any
+			if strings.HasSuffix(c.path, "/purchase") {
+				body = pinBody
+			}
+			resp, b := do(t, srv, c.method, strings.ReplaceAll(c.path, " ", "%20"), c.token, body, nil)
 			if resp.StatusCode != c.want {
 				t.Fatalf("got %d want %d: %s", resp.StatusCode, c.want, b)
 			}
@@ -362,5 +366,34 @@ func TestProfileHTTP(t *testing.T) {
 		if resp, b := do(t, srv, "GET", "/api/v1/users/"+me.ID+p, "", nil, nil); resp.StatusCode != 200 || strings.Contains(string(b), "null") {
 			t.Fatalf("%s: %d %s", p, resp.StatusCode, b)
 		}
+	}
+}
+
+// pinBody は購入のときの選択（テスト共通）。
+var pinBody = map[string]string{"paymentMethod": "cash", "deliveryPlace": "駒場キャンパス 正門前"}
+
+func TestPurchaseRequiresPaymentAndPlace(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	id := createItem(t, srv, "dev:seller")
+	for _, body := range []any{nil, map[string]string{"paymentMethod": "card", "deliveryPlace": "駒場"}, map[string]string{"paymentMethod": "cash", "deliveryPlace": "  "}} {
+		if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", body, nil); resp.StatusCode != 400 && resp.StatusCode != 415 {
+			t.Fatalf("%v: %d %s", body, resp.StatusCode, b)
+		}
+	}
+	resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", map[string]string{"paymentMethod": "app", "deliveryPlace": " 本郷キャンパス 赤門 "}, nil)
+	if resp.StatusCode != 201 || !strings.Contains(string(b), `"paymentMethod":"app"`) || !strings.Contains(string(b), `"deliveryPlace":"本郷キャンパス 赤門"`) {
+		t.Fatalf("purchase: %d %s", resp.StatusCode, b)
+	}
+	var tx struct{ ID string }
+	_ = json.Unmarshal(b, &tx)
+	// 当事者は取引画面で見られる。他人には存在も見せない
+	if _, b := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:seller", nil, nil); !strings.Contains(string(b), "本郷キャンパス 赤門") {
+		t.Fatalf("seller view: %s", b)
+	}
+	register(t, srv, "dev:other")
+	if resp, _ := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:other", nil, nil); resp.StatusCode != 404 {
+		t.Fatalf("other: %d", resp.StatusCode)
 	}
 }

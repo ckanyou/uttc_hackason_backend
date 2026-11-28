@@ -67,7 +67,7 @@ func TestCreateItemRejectsForeignImage(t *testing.T) {
 func TestCannotBuyOwnItem(t *testing.T) {
 	svc, seller, _ := setup(t)
 	it := newItem(t, svc, seller)
-	if _, err := svc.Purchase(context.Background(), seller, it.ID); !errors.Is(err, domain.ErrForbidden) {
+	if _, err := svc.Purchase(context.Background(), seller, it.ID, pin); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("want forbidden, got %v", err)
 	}
 }
@@ -75,11 +75,11 @@ func TestCannotBuyOwnItem(t *testing.T) {
 func TestCannotBuySoldItem(t *testing.T) {
 	svc, seller, buyer := setup(t)
 	it := newItem(t, svc, seller)
-	if _, err := svc.Purchase(context.Background(), buyer, it.ID); err != nil {
+	if _, err := svc.Purchase(context.Background(), buyer, it.ID, pin); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := svc.Register(context.Background(), "fb-other", domain.RegisterInput{Nickname: "3人目"})
-	if _, err := svc.Purchase(context.Background(), other, it.ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := svc.Purchase(context.Background(), other, it.ID, pin); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestConcurrentPurchase(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := svc.Purchase(context.Background(), u, it.ID); err == nil {
+			if _, err := svc.Purchase(context.Background(), u, it.ID, pin); err == nil {
 				ok.Add(1)
 			}
 		}()
@@ -113,7 +113,7 @@ func TestTransactionFlowAndPrivacy(t *testing.T) {
 	ctx := context.Background()
 	svc, seller, buyer := setup(t)
 	it := newItem(t, svc, seller)
-	tx, err := svc.Purchase(ctx, buyer, it.ID)
+	tx, err := svc.Purchase(ctx, buyer, it.ID, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestTransactionListAndConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, _ := svc.Purchase(ctx, buyer, it.ID)
+	tx, _ := svc.Purchase(ctx, buyer, it.ID, pin)
 	for _, u := range []domain.User{buyer, seller} {
 		c, err := svc.TransactionConversation(ctx, u, tx.ID)
 		if err != nil || c.ID != before.ID {
@@ -208,12 +208,12 @@ func TestCancelReopensItem(t *testing.T) {
 	ctx := context.Background()
 	svc, seller, buyer := setup(t)
 	it := newItem(t, svc, seller)
-	tx, _ := svc.Purchase(ctx, buyer, it.ID)
+	tx, _ := svc.Purchase(ctx, buyer, it.ID, pin)
 	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActCancel, nil); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := svc.Register(ctx, "fb-next", domain.RegisterInput{Nickname: "次の人"})
-	if _, err := svc.Purchase(ctx, other, it.ID); err != nil {
+	if _, err := svc.Purchase(ctx, other, it.ID, pin); err != nil {
 		t.Fatalf("item should be purchasable again: %v", err)
 	}
 }
@@ -234,3 +234,6 @@ func TestListItemsPagination(t *testing.T) {
 		t.Fatal("cursor pagination returned overlapping items")
 	}
 }
+
+// pin は購入のときの選択（テスト共通）。
+var pin = domain.PurchaseInput{PaymentMethod: domain.PayCash, DeliveryPlace: "駒場キャンパス 正門前"}

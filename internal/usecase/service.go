@@ -244,14 +244,18 @@ func (s *Service) MyItems(ctx context.Context, u domain.User) ([]domain.ItemSumm
 
 // ---- 取引 ----
 
-func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string) (domain.Transaction, error) {
+func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string, in domain.PurchaseInput) (domain.Transaction, error) {
 	if !domain.IsValidID(itemID) {
 		return domain.Transaction{}, domain.ErrNotFound
+	}
+	if err := in.Validate(); err != nil {
+		return domain.Transaction{}, err
 	}
 	now := s.now().UTC()
 	tx, err := s.store.Purchase(ctx, domain.Transaction{
 		ID: domain.NewID(), ItemID: itemID, BuyerID: buyer.ID,
-		Status: domain.TxPaid, CreatedAt: now, UpdatedAt: now,
+		Status: domain.TxPaid, PaymentMethod: in.PaymentMethod, DeliveryPlace: in.DeliveryPlace,
+		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		return domain.Transaction{}, err
