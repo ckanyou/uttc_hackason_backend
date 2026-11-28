@@ -116,7 +116,7 @@ func (f Fake) InterpretSearch(_ context.Context, text string, categories []Choic
 			j--
 		}
 		_, _ = fmt.Sscanf(text[j:i], "%d", &s.MaxPrice)
-		s.Query = strings.TrimSpace(text[:j] + text[i+len("円以下"):])
+		s.Query = strings.TrimPrefix(strings.TrimSpace(text[:j]+text[i+len("円以下"):]), "の")
 	}
 	for _, c := range categories {
 		if strings.Contains(text, c.Label) {
