@@ -57,9 +57,9 @@ func (c *Client) Send(op byte, payload []byte) error {
 	hdr := []byte{0x80 | op}
 	switch n := len(payload); {
 	case n < 126:
-		hdr = append(hdr, 0x80|byte(n))
+		hdr = append(hdr, 0x80|byte(n)) //nolint:gosec // n < 126
 	case n <= 0xFFFF:
-		hdr = append(hdr, 0x80|126, byte(n>>8), byte(n))
+		hdr = append(hdr, 0x80|126, byte(n>>8), byte(n)) //nolint:gosec // n <= 0xFFFF
 	default:
 		hdr = append(hdr, 0x80|127)
 		hdr = binary.BigEndian.AppendUint64(hdr, uint64(n))

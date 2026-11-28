@@ -132,9 +132,9 @@ func (c *Conn) writeFrame(op byte, payload []byte) error {
 	hdr = append(hdr, 0x80|op) // FIN
 	switch n := len(payload); {
 	case n < 126:
-		hdr = append(hdr, byte(n))
+		hdr = append(hdr, byte(n)) //nolint:gosec // n < 126（直前の分岐）
 	case n <= 0xFFFF:
-		hdr = append(hdr, 126, byte(n>>8), byte(n))
+		hdr = append(hdr, 126, byte(n>>8), byte(n)) //nolint:gosec // n <= 0xFFFF（直前の分岐）
 	default:
 		hdr = append(hdr, 127)
 		hdr = binary.BigEndian.AppendUint64(hdr, uint64(n))
