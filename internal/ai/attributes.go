@@ -131,72 +131,21 @@ func (v *Vertex) SuggestAttributes(ctx context.Context, in AttributesInput) (Att
 		}
 		return out
 	}
-	body, err := json.Marshal(generateRequest{
-		Contents:          []content{{Role: "user", Parts: parts}},
-		SystemInstruction: content{Parts: []part{{Text: attributesPrompt}}},
-		GenerationConfig: map[string]any{
-			"temperature":      0.2,
-			"maxOutputTokens":  256,
-			"thinkingConfig":   map[string]any{"thinkingLevel": "MINIMAL"},
-			"responseMimeType": "application/json",
-			// 選択肢を enum で縛るので、存在しないカテゴリを答えられない
-			"responseSchema": map[string]any{
-				"type": "OBJECT",
-				"properties": map[string]any{
-					"categoryId":  map[string]any{"type": "STRING", "enum": ids(in.Categories)},
-					"condition":   map[string]any{"type": "STRING", "enum": ids(in.Conditions)},
-					"price":       map[string]any{"type": "INTEGER"},
-					"priceReason": map[string]any{"type": "STRING"},
-				},
-				"required":         []string{"categoryId", "condition", "price", "priceReason"},
-				"propertyOrdering": []string{"categoryId", "condition", "price", "priceReason"},
-			},
-		},
-	})
-	if err != nil {
-		return Attributes{}, err
-	}
-	tok, err := v.Token.Token(ctx)
-	if err != nil {
-		return Attributes{}, fmt.Errorf("token: %w", err)
-	}
-	url := strings.Replace(v.endpoint(), ":streamGenerateContent?alt=sse", ":generateContent", 1)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return Attributes{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := v.HTTP.Do(req)
-	if err != nil {
-		return Attributes{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return Attributes{}, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Attributes{}, fmt.Errorf("vertex: %d %s", resp.StatusCode, strings.TrimSpace(string(raw[:min(len(raw), 2048)])))
-	}
-	var r streamChunk
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return Attributes{}, err
-	}
-	if r.PromptFeedback != nil && r.PromptFeedback.BlockReason != "" {
-		return Attributes{}, ErrBlocked
-	}
-	var text strings.Builder
-	for _, c := range r.Candidates {
-		for _, p := range c.Content.Parts {
-			if !p.Thought {
-				text.WriteString(p.Text)
-			}
-		}
-	}
 	var a Attributes
-	if err := json.Unmarshal([]byte(text.String()), &a); err != nil {
-		return Attributes{}, fmt.Errorf("vertex: bad json: %w", err)
+	err := v.generateJSON(ctx, attributesPrompt, parts, 0.2, 256, map[string]any{
+		"type": "OBJECT",
+		"properties": map[string]any{
+			// 選択肢を enum で縛るので、存在しないカテゴリを答えられない
+			"categoryId":  map[string]any{"type": "STRING", "enum": ids(in.Categories)},
+			"condition":   map[string]any{"type": "STRING", "enum": ids(in.Conditions)},
+			"price":       map[string]any{"type": "INTEGER"},
+			"priceReason": map[string]any{"type": "STRING"},
+		},
+		"required":         []string{"categoryId", "condition", "price", "priceReason"},
+		"propertyOrdering": []string{"categoryId", "condition", "price", "priceReason"},
+	}, &a)
+	if err != nil {
+		return Attributes{}, err
 	}
 	return a.Sanitize(in), nil
 }
@@ -212,4 +161,65 @@ func (f Fake) SuggestAttributes(_ context.Context, in AttributesInput) (Attribut
 		a.PriceReason = "似た商品の価格から"
 	}
 	return a.Sanitize(in), nil
+}
+
+// generateJSON は JSON の形（responseSchema）を指定して1回で答えを受け取り、out に入れる。
+// 答えが短い用途（分類・検索条件・出品チェック）はストリーミングせず、これを使う。
+func (v *Vertex) generateJSON(ctx context.Context, system string, parts []part, temperature float64, maxTokens int, schema map[string]any, out any) error {
+	body, err := json.Marshal(generateRequest{
+		Contents:          []content{{Role: "user", Parts: parts}},
+		SystemInstruction: content{Parts: []part{{Text: system}}},
+		GenerationConfig: map[string]any{
+			"temperature":      temperature,
+			"maxOutputTokens":  maxTokens,
+			"thinkingConfig":   map[string]any{"thinkingLevel": "MINIMAL"},
+			"responseMimeType": "application/json",
+			"responseSchema":   schema,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	tok, err := v.Token.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("token: %w", err)
+	}
+	url := strings.Replace(v.endpoint(), ":streamGenerateContent?alt=sse", ":generateContent", 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := v.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("vertex: %d %s", resp.StatusCode, strings.TrimSpace(string(raw[:min(len(raw), 2048)])))
+	}
+	var r streamChunk
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	if r.PromptFeedback != nil && r.PromptFeedback.BlockReason != "" {
+		return ErrBlocked
+	}
+	var text strings.Builder
+	for _, c := range r.Candidates {
+		for _, p := range c.Content.Parts {
+			if !p.Thought {
+				text.WriteString(p.Text)
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(text.String()), out); err != nil {
+		return fmt.Errorf("vertex: bad json: %w", err)
+	}
+	return nil
 }
