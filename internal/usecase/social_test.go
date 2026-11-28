@@ -107,7 +107,7 @@ func TestCommentsPermissions(t *testing.T) {
 	}
 
 	// 売り切れ・取引中の商品には書けない
-	if _, err := svc.Purchase(ctx, buyer, it.ID); err != nil {
+	if _, err := svc.Purchase(ctx, buyer, it.ID, pin); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AddComment(ctx, other, it.ID, "まだありますか"); !errors.Is(err, domain.ErrConflict) {
@@ -119,7 +119,7 @@ func TestPurchaseAndReviewNotifyAndBadges(t *testing.T) {
 	svc, seller, buyer := setup(t)
 	ctx := context.Background()
 	it := newItem(t, svc, seller)
-	tx, err := svc.Purchase(ctx, buyer, it.ID)
+	tx, err := svc.Purchase(ctx, buyer, it.ID, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestCancelNotifiesTheOtherParty(t *testing.T) {
 		svc, seller, buyer := setup(t)
 		ctx := context.Background()
 		it := newItem(t, svc, seller)
-		tx, _ := svc.Purchase(ctx, buyer, it.ID)
+		tx, _ := svc.Purchase(ctx, buyer, it.ID, pin)
 		actor, other := buyer, seller
 		if who == "seller" {
 			actor, other = seller, buyer

@@ -257,7 +257,12 @@ func (a *API) purchase(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	tx, err := a.svc.Purchase(r.Context(), u, r.PathValue("id"))
+	var in domain.PurchaseInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	tx, err := a.svc.Purchase(r.Context(), u, r.PathValue("id"), in)
 	if err != nil {
 		a.writeError(w, r, err)
 		return

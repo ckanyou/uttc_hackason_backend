@@ -41,7 +41,7 @@ func TestItemEditAndHide(t *testing.T) {
 	}
 
 	// 取引中は直せない・取り下げられない（買った人との約束が変わるため）
-	do(t, srv, "POST", path+"/purchase", "dev:buyer", nil, nil)
+	do(t, srv, "POST", path+"/purchase", "dev:buyer", pinBody, nil)
 	if resp, _ := do(t, srv, "PATCH", path, "dev:seller", edit, nil); resp.StatusCode != 409 {
 		t.Fatalf("取引中の編集: %d", resp.StatusCode)
 	}

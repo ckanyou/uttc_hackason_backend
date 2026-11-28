@@ -191,7 +191,7 @@ func TestBadges(t *testing.T) {
 		t.Fatalf("開いたら0: %+v", got)
 	}
 
-	_, b = do(t, srv, "POST", "/api/v1/items/"+itemID+"/purchase", "dev:buyer", nil, nil)
+	_, b = do(t, srv, "POST", "/api/v1/items/"+itemID+"/purchase", "dev:buyer", pinBody, nil)
 	var tx domain.Transaction
 	_ = json.Unmarshal(b, &tx)
 	if s, bu := badges("dev:seller"), badges("dev:buyer"); s.MyTurn != 1 || bu.MyTurn != 0 {

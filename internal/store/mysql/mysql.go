@@ -288,8 +288,8 @@ func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Tran
 		case status != domain.ItemOnSale:
 			return domain.ErrConflict
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO transactions (id, item_id, buyer_id, seller_id, price, status, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price, t.Status, t.CreatedAt, t.UpdatedAt)
+		_, err = tx.ExecContext(ctx, `INSERT INTO transactions (id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price, t.Status, t.PaymentMethod, t.DeliveryPlace, t.CreatedAt, t.UpdatedAt)
 		if isDuplicate(err) {
 			return domain.ErrConflict // UNIQUE(active_item_id) が最後の砦
 		}
@@ -307,9 +307,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price
 
 func (s *Store) GetTransaction(ctx context.Context, id string) (domain.Transaction, error) {
 	var t domain.Transaction
-	err := s.db.QueryRowContext(ctx, `SELECT id, item_id, buyer_id, seller_id, price, status, created_at, updated_at
+	err := s.db.QueryRowContext(ctx, `SELECT id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place, created_at, updated_at
 FROM transactions WHERE id = ?`, id).
-		Scan(&t.ID, &t.ItemID, &t.BuyerID, &t.SellerID, &t.Price, &t.Status, &t.CreatedAt, &t.UpdatedAt)
+		Scan(&t.ID, &t.ItemID, &t.BuyerID, &t.SellerID, &t.Price, &t.Status, &t.PaymentMethod, &t.DeliveryPlace, &t.CreatedAt, &t.UpdatedAt)
 	return t, notFound(err)
 }
 
