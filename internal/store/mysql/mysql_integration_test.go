@@ -514,15 +514,16 @@ func TestProfileStatsAndReceivedReviews(t *testing.T) {
 	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxBuyerReviewed, domain.TxCompleted, domain.ItemSold, r2); err != nil {
 		t.Fatal(err)
 	}
-	r, sold, onSale, err := s.UserStats(ctx, seller.ID)
-	if err != nil || r != (domain.Ratings{Good: 1}) || sold != 1 || onSale != 1 {
-		t.Fatalf("stats: %+v sold=%d onSale=%d %v", r, sold, onSale, err)
+	comments, sold, onSale, err := s.UserStats(ctx, seller.ID)
+	if err != nil || comments != 1 || sold != 1 || onSale != 1 {
+		t.Fatalf("stats: comments=%d sold=%d onSale=%d %v", comments, sold, onSale, err)
 	}
 	rs, err := s.ReceivedReviews(ctx, seller.ID, 10)
 	if err != nil || len(rs) != 1 || rs[0].As != domain.RoleSeller || rs[0].ItemTitle != it.Title || rs[0].ReviewerNickname != "test" {
 		t.Fatalf("received: %+v %v", rs, err)
 	}
-	if rs, _ := s.ReceivedReviews(ctx, buyer.ID, 10); len(rs) != 1 || rs[0].As != domain.RoleBuyer {
+	// 本文の無い古い評価（★だけ）は、プロフィールのコメントに出さない
+	if rs, _ := s.ReceivedReviews(ctx, buyer.ID, 10); len(rs) != 0 {
 		t.Fatalf("buyer received: %+v", rs)
 	}
 	if err := s.UpdateProfile(ctx, seller.ID, domain.ProfileInput{Nickname: "新しい", Bio: "自己紹介", AvatarURL: "https://img.test/a.webp"}); err != nil {
@@ -577,5 +578,33 @@ func TestPurchaseDetailsRoundTrip(t *testing.T) {
 	got, err := s.GetTransaction(ctx, tx.ID)
 	if err != nil || got.PaymentMethod != domain.PayApp || got.DeliveryPlace != "駒場キャンパス 正門前" {
 		t.Fatalf("round trip: %+v %v", got, err)
+	}
+}
+
+func TestAddReviewCommentOnly(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, buyer := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid,
+		PaymentMethod: domain.PayCash, DeliveryPlace: "駒場", CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: buyer.ID, RevieweeID: seller.ID, Comment: "丁寧でした", CreatedAt: now}
+	if err := s.AddReview(ctx, r); err != nil { // rating は 0（000004 で CHECK を外した）
+		t.Fatal(err)
+	}
+	r.ID = domain.NewID()
+	if err := s.AddReview(ctx, r); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("second comment: %v", err)
+	}
+	rs, err := s.ReceivedReviews(ctx, seller.ID, 10)
+	if err != nil || len(rs) != 1 || rs[0].Comment != "丁寧でした" || rs[0].As != domain.RoleSeller {
+		t.Fatalf("received: %+v %v", rs, err)
+	}
+	if c, _, _, _ := s.UserStats(ctx, seller.ID); c != 1 {
+		t.Fatalf("comments: %d", c)
 	}
 }

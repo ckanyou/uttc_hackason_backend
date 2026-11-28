@@ -59,12 +59,12 @@ func TestUnreadFor(t *testing.T) {
 	}
 }
 
-func TestReviewInput(t *testing.T) {
-	ok := ReviewInput{Rating: 3, Comment: "  良い取引でした  "}
+func TestCommentInput(t *testing.T) {
+	ok := CommentInput{Comment: "  良い取引でした  "}
 	if err := ok.Validate(); err != nil || ok.Comment != "良い取引でした" {
 		t.Fatalf("%+v %v", ok, err)
 	}
-	for _, bad := range []ReviewInput{{Rating: 0}, {Rating: 4}, {Rating: 2, Comment: strings.Repeat("あ", 501)}, {Rating: 2, Comment: "向き\u202Eを反転"}} {
+	for _, bad := range []CommentInput{{Comment: ""}, {Comment: "   "}, {Comment: strings.Repeat("あ", 501)}, {Comment: "向き\u202Eを反転"}} {
 		if err := bad.Validate(); err == nil {
 			t.Errorf("%+v should be rejected", bad)
 		}

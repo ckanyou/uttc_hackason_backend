@@ -33,9 +33,11 @@ type Store interface {
 	UserByID(ctx context.Context, id string) (domain.User, error)
 	// UpdateProfile はニックネーム・自己紹介・アイコンを更新する。
 	UpdateProfile(ctx context.Context, userID string, in domain.ProfileInput) error
-	// UserStats は受け取った評価の数と、出品の実績を数える。
-	UserStats(ctx context.Context, userID string) (domain.Ratings, int, int, error)
-	// ReceivedReviews は受け取った評価を新しい順に返す（評価した人の名前と商品名つき）。
+	// UserStats は受け取った取引コメントの数（本文のあるもの）と、出品の実績を数える。
+	UserStats(ctx context.Context, userID string) (comments, sold, onSale int, err error)
+	// AddReview は取引コメントを保存する。同じ取引・同じ書き手の2つ目は domain.ErrConflict。
+	AddReview(ctx context.Context, r domain.Review) error
+	// ReceivedReviews は受け取った取引コメント（本文のあるもの）を新しい順に返す（書いた人の名前と商品名つき）。
 	ReceivedReviews(ctx context.Context, userID string, limit int) ([]domain.ReceivedReview, error)
 
 	ListCategories(ctx context.Context) ([]domain.Category, error)

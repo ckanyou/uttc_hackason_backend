@@ -127,15 +127,15 @@ func TestPurchaseAndReviewNotifyAndBadges(t *testing.T) {
 	if len(ns) != 1 || ns[0].Type != domain.NotifyPurchase || ns[0].TransactionID != tx.ID {
 		t.Fatalf("purchase notification: %+v", ns)
 	}
-	if _, err := svc.Act(ctx, seller, tx.ID, domain.ActHandover, nil); err != nil {
+	if _, err := svc.Act(ctx, seller, tx.ID, domain.ActHandover); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActReview, &domain.ReviewInput{Rating: domain.RatingGood}); err != nil {
+	if _, err := svc.Comment(ctx, buyer, tx.ID, domain.CommentInput{Comment: "ありがとうございました"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := svc.Badges(ctx, seller)
 	if b.Notifications != 2 {
-		t.Fatalf("badge = %d, want 2 (purchase + review)", b.Notifications)
+		t.Fatalf("badge = %d, want 2 (purchase + comment)", b.Notifications)
 	}
 	if err := svc.MarkNotificationsRead(ctx, seller); err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestCancelNotifiesTheOtherParty(t *testing.T) {
 			actor, other = seller, buyer
 		}
 		before, _ := svc.Notifications(ctx, other)
-		if _, err := svc.Act(ctx, actor, tx.ID, domain.ActCancel, nil); err != nil {
+		if _, err := svc.Act(ctx, actor, tx.ID, domain.ActCancel); err != nil {
 			t.Fatal(err)
 		}
 		ns, _ := svc.Notifications(ctx, other)

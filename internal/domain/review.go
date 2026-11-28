@@ -1,49 +1,44 @@
 package domain
 
 import (
-	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// 評価は3段階（良い・普通・残念）。5段階より迷わず、取引の目安としては十分。
-const (
-	RatingBad    = 1
-	RatingNormal = 2
-	RatingGood   = 3
-	MaxReviewLen = 500
-)
+// 取引コメント: 取引ごとに、当事者がお互いに1つずつ相手へのコメントを書ける。プロフィールで誰でも読める。
+// 以前は3段階の評価（rating）を取引の手順に組み込んでいたが、評価をやめてコメントにした（rating は古いデータだけが持つ）。
+const MaxReviewLen = 500
 
 type Review struct {
 	ID            string    `json:"id"`
 	TransactionID string    `json:"transactionId"`
 	ReviewerID    string    `json:"reviewerId"`
 	RevieweeID    string    `json:"revieweeId"`
-	Rating        int       `json:"rating"`
+	Rating        int       `json:"rating,omitempty"` // 古いデータだけ（新しいコメントは 0）
 	Comment       string    `json:"comment"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
-type ReviewInput struct {
-	Rating  int    `json:"rating"`
+// CommentInput は取引相手へのコメント。
+type CommentInput struct {
 	Comment string `json:"comment"`
 }
 
-func (in *ReviewInput) Validate() error {
-	if in.Rating < RatingBad || in.Rating > RatingGood {
-		return invalid("rating", "評価を選んでください")
+func (in *CommentInput) Validate() error {
+	c, err := NormalizeMessage(in.Comment) // 前後の空白・改行をそろえ、表示を崩す制御文字を拒否
+	if err != nil {
+		return invalid("comment", "コメントを入力してください")
 	}
-	in.Comment = strings.TrimSpace(strings.ReplaceAll(in.Comment, "\r\n", "\n"))
-	if utf8.RuneCountInString(in.Comment) > MaxReviewLen {
+	if utf8.RuneCountInString(c) > MaxReviewLen {
 		return invalid("comment", "500文字以内で入力してください")
 	}
-	if in.Comment != "" {
-		// DM と同じく、表示を崩す制御文字は拒否する
-		if _, err := NormalizeMessage(in.Comment); err != nil {
-			return invalid("comment", "使えない文字が含まれています")
-		}
-	}
+	in.Comment = c
 	return nil
+}
+
+// CanComment は取引コメントを書ける状態か（受け渡しが済んだ後。キャンセルされた取引には書けない）。
+func (s TxStatus) CanComment() bool {
+	return s == TxHandedOver || s == TxBuyerReviewed || s == TxCompleted
 }
 
 // TransactionSummary は取引の一覧の1行。
@@ -66,9 +61,9 @@ func (s TxStatus) WaitingOn() Role {
 	case TxPaid:
 		return RoleSeller // 受け渡し
 	case TxHandedOver:
-		return RoleBuyer // 購入者の評価
+		return RoleBuyer // 受け取り完了
 	case TxBuyerReviewed:
-		return RoleSeller // 出品者の評価
+		return RoleSeller // 以前の流れで止まっている取引の完了
 	}
 	return ""
 }

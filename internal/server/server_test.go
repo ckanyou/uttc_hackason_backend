@@ -359,7 +359,7 @@ func TestProfileHTTP(t *testing.T) {
 	}
 	// 他人からも見える。Firebase の UID は出さない
 	resp, b = do(t, srv, "GET", "/api/v1/users/"+me.ID, "", nil, nil)
-	if resp.StatusCode != 200 || !strings.Contains(string(b), `"bio":"よろしく"`) || !strings.Contains(string(b), `"ratings":{"good":0`) || strings.Contains(string(b), "alice") {
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"bio":"よろしく"`) || !strings.Contains(string(b), `"comments":0`) || strings.Contains(string(b), "alice") {
 		t.Fatalf("profile: %d %s", resp.StatusCode, b)
 	}
 	for _, p := range []string{"/items", "/reviews"} {

@@ -100,6 +100,7 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/transactions", a.listTransactions)
 	mux.HandleFunc("GET /api/v1/transactions/{id}", a.getTransaction)
 	mux.Handle("POST /api/v1/transactions/{id}/conversation", write(a.transactionConversation))
+	mux.Handle("POST /api/v1/transactions/{id}/comment", write(a.commentTransaction))
 	mux.Handle("POST /api/v1/transactions/{id}/{action}", write(a.actTransaction))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -363,7 +364,7 @@ func (a *API) getTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 var actions = map[string]domain.TxAction{
-	"handover": domain.ActHandover, "review": domain.ActReview, "cancel": domain.ActCancel,
+	"handover": domain.ActHandover, "complete": domain.ActComplete, "cancel": domain.ActCancel,
 }
 
 func (a *API) actTransaction(w http.ResponseWriter, r *http.Request) {
@@ -377,16 +378,7 @@ func (a *API) actTransaction(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	// 評価だけは本文（★と一言）を受け取る。他の操作は本文なし
-	var in *domain.ReviewInput
-	if act == domain.ActReview {
-		in = &domain.ReviewInput{}
-		if err := decodeJSON(r, in); err != nil {
-			a.writeError(w, r, err)
-			return
-		}
-	}
-	tx, err := a.svc.Act(r.Context(), u, r.PathValue("id"), act, in)
+	tx, err := a.svc.Act(r.Context(), u, r.PathValue("id"), act)
 	if err != nil {
 		a.writeError(w, r, err)
 		return
@@ -407,6 +399,26 @@ func (a *API) listTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"transactions": ts}, privateRevalidate)
+}
+
+// commentTransaction は取引相手へのコメント（取引ごとに1つ）。
+func (a *API) commentTransaction(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var in domain.CommentInput
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	rv, err := a.svc.Comment(r.Context(), u, r.PathValue("id"), in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, rv, private)
 }
 
 func (a *API) transactionConversation(w http.ResponseWriter, r *http.Request) {

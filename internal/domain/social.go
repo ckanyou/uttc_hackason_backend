@@ -42,7 +42,7 @@ const (
 	NotifyLike     NotificationType = "like"     // 自分の出品にいいね
 	NotifyComment  NotificationType = "comment"  // 自分の出品にコメント
 	NotifyPurchase NotificationType = "purchase" // 自分の出品が購入された
-	NotifyReview   NotificationType = "review"   // 取引相手から評価された
+	NotifyReview   NotificationType = "review"   // 取引相手からコメントが届いた
 	NotifyCancel   NotificationType = "cancel"   // 取引相手が取引をキャンセルした
 )
 
