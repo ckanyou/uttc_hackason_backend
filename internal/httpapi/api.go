@@ -21,6 +21,7 @@ type API struct {
 	writeLimits *middleware.RateLimiter
 	perfLimits  *middleware.RateLimiter
 	ai          *AIDeps
+	sockets     *SocketDeps
 	// TrustProxy は X-Forwarded-For を信じるか（Cloud Run の本番だけ true）。計測の IP ごとの回数制限に使う
 	TrustProxy bool
 }
