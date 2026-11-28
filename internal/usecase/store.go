@@ -17,8 +17,10 @@ type ItemFilter struct {
 	MaxPrice   int
 	OnSale     bool   // 販売中だけ（取引中・売り切れを除く）
 	SellerID   string // その人の出品だけ（マイページ用。索引 seller_id, created_at）
-	Limit      int
-	Cursor     *Cursor
+	// ExcludeSellerID はその人の出品を除く（「さがす」で自分の出品を出さない。ユーザー ID は公開情報なのでログイン不要）
+	ExcludeSellerID string
+	Limit           int
+	Cursor          *Cursor
 }
 
 // Cursor は (created_at, id) の組で次ページの開始位置を表す。OFFSET を使わないので深いページでも遅くならない。
