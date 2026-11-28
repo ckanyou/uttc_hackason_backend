@@ -311,6 +311,18 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 	}
 	tx.Status, tx.UpdatedAt = next, s.now().UTC()
 	s.firstPage.Clear()
+	// キャンセルは片方だけで決まるので、相手に必ず知らせる（評価は評価された人に知らせる）
+	if action == domain.ActCancel {
+		other := tx.SellerID
+		if role == domain.RoleSeller {
+			other = tx.BuyerID
+		}
+		n := domain.Notification{Type: domain.NotifyCancel, ItemID: tx.ItemID, TransactionID: tx.ID}
+		if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
+			n.ItemTitle = it.Title
+		}
+		s.notify(ctx, other, user, n)
+	}
 	if review != nil {
 		n := domain.Notification{Type: domain.NotifyReview, ItemID: tx.ItemID, TransactionID: tx.ID}
 		if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
