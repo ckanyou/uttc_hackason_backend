@@ -53,7 +53,8 @@ type Item struct {
 	Campus      string     `json:"campus,omitempty"`
 	CourseCode  string     `json:"courseCode,omitempty"`
 	LikeCount   int        `json:"likeCount"`
-	Images      []string   `json:"images"`
+	Shipping
+	Images []string `json:"images"`
 	// Thumbnail は一覧用の小さい画像（1枚目を長辺480pxに縮めたもの）。無ければ一覧は1枚目をそのまま使う
 	Thumbnail string    `json:"thumbnail,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -81,6 +82,7 @@ type NewItemInput struct {
 	Campus      string    `json:"campus"`
 	CourseCode  string    `json:"courseCode"`
 	Images      []string  `json:"images"`
+	Shipping
 	// Thumbnail は任意。1枚目の画像を一覧用に縮めたもの（自分たちのストレージの URL だけ）
 	Thumbnail string `json:"thumbnail"`
 }
@@ -113,6 +115,9 @@ func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
 	}
 	if len(in.CourseCode) > MaxCourseCode {
 		return invalid("courseCode", "授業コードが長すぎます")
+	}
+	if err := in.Normalize(); err != nil {
+		return err
 	}
 	if !IsValidID(in.CategoryID) {
 		return invalid("categoryId", "カテゴリが不正です")

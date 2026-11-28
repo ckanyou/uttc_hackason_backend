@@ -100,6 +100,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MinPrice > 0 && it.Price < f.MinPrice:
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.OnSale && it.Status != domain.ItemOnSale:
+		case f.HideSold && it.Status == domain.ItemSold:
 		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
 		case !matchesAll(it, usecase.SearchTerms(f.Query)):
@@ -166,7 +167,11 @@ func (s *Store) Purchase(_ context.Context, tx domain.Transaction) (domain.Trans
 	if it.Status != domain.ItemOnSale || s.txByItem[it.ID] != "" && s.txs[s.txByItem[it.ID]].Status != domain.TxCanceled {
 		return domain.Transaction{}, domain.ErrConflict
 	}
-	tx.SellerID, tx.Price = it.SellerID, it.Price
+	tx.SellerID, tx.Price, tx.ShippingMethod = it.SellerID, it.Price, it.Method
+	if tx.Address != nil {
+		a := *tx.Address // 呼び出し側と共有しない
+		tx.Address = &a
+	}
 	s.txs[tx.ID] = tx
 	s.txByItem[it.ID] = tx.ID
 	it.Status = domain.ItemTrading
@@ -181,7 +186,26 @@ func (s *Store) GetTransaction(_ context.Context, id string) (domain.Transaction
 	if !ok {
 		return domain.Transaction{}, domain.ErrNotFound
 	}
+	if tx.Address != nil {
+		a := *tx.Address
+		tx.Address = &a
+	}
 	return tx, nil
+}
+
+func (s *Store) LastShippingAddress(_ context.Context, buyerID string) (domain.ShippingAddress, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var last domain.Transaction
+	for _, t := range s.txs {
+		if t.BuyerID == buyerID && t.Address != nil && (last.Address == nil || t.CreatedAt.After(last.CreatedAt)) {
+			last = t
+		}
+	}
+	if last.Address == nil {
+		return domain.ShippingAddress{}, domain.ErrNotFound
+	}
+	return *last.Address, nil
 }
 
 func (s *Store) UpdateTransactionStatus(_ context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus, review *domain.Review) error {

@@ -143,7 +143,7 @@ func (s *Service) ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSum
 		return []domain.ItemSummary{}, nil
 	}
 	// トップページ（条件なしの1ページ目）は最も叩かれるので10秒キャッシュ。
-	plain := f == ItemFilter{Limit: defaultLimit}
+	plain := f == ItemFilter{Limit: defaultLimit, HideSold: true}
 	if plain {
 		if v, ok := s.firstPage.Get(""); ok {
 			return v, nil
@@ -182,7 +182,7 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 		ID: domain.NewID(), SellerID: seller.ID, CategoryID: in.CategoryID,
 		Title: in.Title, Description: in.Description, Price: in.Price, Condition: in.Condition,
 		Status: domain.ItemOnSale, Campus: in.Campus, CourseCode: in.CourseCode,
-		Images: in.Images, Thumbnail: in.Thumbnail, CreatedAt: now, UpdatedAt: now,
+		Shipping: in.Shipping, Images: in.Images, Thumbnail: in.Thumbnail, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreateItem(ctx, it); err != nil {
 		return domain.Item{}, err
@@ -200,8 +200,8 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 	if err := in.Validate(s.isOwnImage); err != nil {
 		return domain.Item{}, err
 	}
-	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images, it.Thumbnail =
-		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail
+	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images, it.Thumbnail, it.Shipping =
+		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail, in.Shipping
 	it.UpdatedAt = s.now().UTC()
 	if err := s.store.UpdateItem(ctx, it); err != nil {
 		return domain.Item{}, err
@@ -244,6 +244,18 @@ func (s *Service) MyItems(ctx context.Context, u domain.User) ([]domain.ItemSumm
 
 // ---- 取引 ----
 
+// LastShippingAddress は本人が最後に使った配送先。まだ無ければ nil（エラーにしない）。
+func (s *Service) LastShippingAddress(ctx context.Context, u domain.User) (*domain.ShippingAddress, error) {
+	a, err := s.store.LastShippingAddress(ctx, u.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string, in domain.PurchaseInput) (domain.Transaction, error) {
 	if !domain.IsValidID(itemID) {
 		return domain.Transaction{}, domain.ErrNotFound
@@ -252,9 +264,11 @@ func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string
 		return domain.Transaction{}, err
 	}
 	now := s.now().UTC()
+	addr := in.Address
+	// 配送方法はストアが商品行をロックしたうえで写す（購入と同時の編集で食い違わないように）
 	tx, err := s.store.Purchase(ctx, domain.Transaction{
 		ID: domain.NewID(), ItemID: itemID, BuyerID: buyer.ID,
-		Status: domain.TxPaid, PaymentMethod: in.PaymentMethod, DeliveryPlace: in.DeliveryPlace,
+		Status: domain.TxPaid, PaymentMethod: in.PaymentMethod, Address: &addr,
 		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
@@ -279,7 +293,7 @@ func (s *Service) Transaction(ctx context.Context, user domain.User, id string) 
 	if _, err := tx.RoleOf(user.ID); err != nil {
 		return domain.Transaction{}, domain.ErrNotFound
 	}
-	return tx, nil
+	return tx.ForViewer(user.ID), nil
 }
 
 // Act は取引を進める（受け渡し・受け取り・キャンセル）。取引コメントは別の操作（Comment）。
@@ -298,13 +312,16 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 	}
 	tx.Status, tx.UpdatedAt = next, s.now().UTC()
 	s.firstPage.Clear()
-	// キャンセルは片方だけで決まるので、相手に必ず知らせる
-	if action == domain.ActCancel {
+	// 相手の番になる操作は、相手に知らせる（発送 → 購入者、受け取り → 出品者、キャンセル → 相手）
+	types := map[domain.TxAction]domain.NotificationType{
+		domain.ActCancel: domain.NotifyCancel, domain.ActHandover: domain.NotifyShipped, domain.ActComplete: domain.NotifyReceived,
+	}
+	if typ, ok := types[action]; ok {
 		other := tx.SellerID
 		if role == domain.RoleSeller {
 			other = tx.BuyerID
 		}
-		n := domain.Notification{Type: domain.NotifyCancel, ItemID: tx.ItemID, TransactionID: tx.ID}
+		n := domain.Notification{Type: typ, ItemID: tx.ItemID, TransactionID: tx.ID}
 		if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
 			n.ItemTitle = it.Title
 		}

@@ -151,12 +151,12 @@ func run(log *slog.Logger) error {
 			Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
 			HTTP:  outbound,
 		}
-		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, QA: v, Search: v, Checker: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, Market: v, QA: v, Search: v, Checker: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
 		log.Info("ai enabled", "model", cfg.aiModel, "location", cfg.aiLocation)
 	case !cfg.production:
 		log.Warn("AI_PROJECT is empty: AI returns fixed text (development only)")
 		fake := ai.Fake{Delay: 30 * time.Millisecond}
-		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, QA: fake, Search: fake, Checker: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, Market: fake, QA: fake, Search: fake, Checker: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
 	default:
 		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
 	}
@@ -207,24 +207,24 @@ func getenv(k, def string) string {
 // demoStore は DB なしで画面を作るためのデモデータ入りストア。
 func demoStore() *memory.Store {
 	cats := []domain.Category{
-		{ID: "01JD0000000000000000000001", Name: "教科書・参考書", SortOrder: 1},
-		{ID: "01JD0000000000000000000002", Name: "実験・製図用品", SortOrder: 2},
-		{ID: "01JD0000000000000000000003", Name: "PC・電子機器", SortOrder: 3},
-		{ID: "01JD0000000000000000000004", Name: "電子部品・工作", SortOrder: 4},
+		{ID: "01JD0000000000000000000001", Name: "本・雑誌・漫画", SortOrder: 1},
+		{ID: "01JD0000000000000000000006", Name: "ファッション", SortOrder: 2},
+		{ID: "01JD0000000000000000000003", Name: "家電・スマホ・カメラ", SortOrder: 3},
+		{ID: "01JD0000000000000000000002", Name: "おもちゃ・ホビー・グッズ", SortOrder: 5},
 	}
 	st := memory.New(cats)
 	ctx := context.Background()
-	seller := domain.User{ID: domain.NewID(), FirebaseUID: "demo-seller", Nickname: "駒場の先輩", Campus: "komaba", CreatedAt: time.Now().UTC()}
+	seller := domain.User{ID: domain.NewID(), FirebaseUID: "demo-seller", Nickname: "デモの出品者", CreatedAt: time.Now().UTC()}
 	_ = st.CreateUser(ctx, seller)
 	titles := []struct {
 		t   string
 		p   int
 		cat string
 	}{
-		{"線形代数入門（東京大学出版会）", 1800, cats[0].ID}, {"解析入門I", 2000, cats[0].ID},
-		{"関数電卓 fx-375ES", 900, cats[1].ID}, {"製図用シャープペン 0.3mm", 500, cats[1].ID},
-		{"USB-C ハブ 7in1", 1500, cats[2].ID}, {"Raspberry Pi 4 4GB", 6500, cats[2].ID},
-		{"ブレッドボード＋ジャンパワイヤ", 600, cats[3].ID}, {"Arduino Uno 互換機", 1200, cats[3].ID},
+		{"文庫本 まとめ売り 10冊", 1800, cats[0].ID}, {"料理のレシピ本", 900, cats[0].ID},
+		{"デニムジャケット Mサイズ", 2500, cats[1].ID}, {"スニーカー 26.5cm", 4000, cats[1].ID},
+		{"ワイヤレスイヤホン", 3500, cats[2].ID}, {"ミラーレス一眼 レンズキット", 38000, cats[2].ID},
+		{"ジグソーパズル 1000ピース", 1200, cats[3].ID}, {"ボードゲーム 2〜4人用", 2000, cats[3].ID},
 	}
 	base := time.Now().UTC().Truncate(time.Microsecond)
 	for i, x := range titles {
@@ -232,7 +232,8 @@ func demoStore() *memory.Store {
 		_ = st.CreateItem(ctx, domain.Item{
 			ID: domain.NewID(), SellerID: seller.ID, CategoryID: x.cat, Title: x.t,
 			Description: "デモ用の商品です。", Price: x.p, Condition: domain.CondGood,
-			Status: domain.ItemOnSale, Campus: "komaba", Images: []string{},
+			Status: domain.ItemOnSale, Images: []string{},
+			Shipping:  domain.Shipping{Payer: domain.PayerSeller, Method: domain.ShipAnonymous, From: "東京都", Days: domain.Ship1to2},
 			CreatedAt: created, UpdatedAt: created,
 		})
 	}

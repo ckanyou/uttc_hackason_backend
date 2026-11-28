@@ -129,6 +129,9 @@ LIMIT ?`
 // ListItems は一覧を1本の SQL で返す（サムネイルは JOIN で取得し、N+1 にしない）。
 func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.ItemSummary, error) {
 	where := []string{"i.status IN ('on_sale', 'trading', 'sold')"}
+	if f.HideSold {
+		where = []string{"i.status IN ('on_sale', 'trading')"}
+	}
 	if f.OnSale {
 		where = []string{"i.status = 'on_sale'"}
 	}
@@ -202,9 +205,9 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 func (s *Store) GetItem(ctx context.Context, id string) (domain.Item, error) {
 	var it domain.Item
 	err := s.db.QueryRowContext(ctx, `SELECT id, seller_id, category_id, title, description, price, item_condition, status,
-campus, course_code, like_count, created_at, updated_at FROM items WHERE id = ?`, id).
+campus, course_code, like_count, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at FROM items WHERE id = ?`, id).
 		Scan(&it.ID, &it.SellerID, &it.CategoryID, &it.Title, &it.Description, &it.Price, &it.Condition, &it.Status,
-			&it.Campus, &it.CourseCode, &it.LikeCount, &it.CreatedAt, &it.UpdatedAt)
+			&it.Campus, &it.CourseCode, &it.LikeCount, &it.Payer, &it.Method, &it.From, &it.Days, &it.CreatedAt, &it.UpdatedAt)
 	if err != nil {
 		return domain.Item{}, notFound(err)
 	}
@@ -232,9 +235,10 @@ campus, course_code, like_count, created_at, updated_at FROM items WHERE id = ?`
 func (s *Store) CreateItem(ctx context.Context, it domain.Item) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO items (id, seller_id, category_id, title, description, price, item_condition,
-status, campus, course_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+status, campus, course_code, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.ID, it.SellerID, it.CategoryID, it.Title, it.Description, it.Price, it.Condition,
-			it.Status, it.Campus, it.CourseCode, it.CreatedAt, it.UpdatedAt)
+			it.Status, it.Campus, it.CourseCode, it.Payer, it.Method, it.From, it.Days, it.CreatedAt, it.UpdatedAt)
 		if err != nil {
 			return err
 		}
@@ -245,9 +249,10 @@ status, campus, course_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?
 func (s *Store) UpdateItem(ctx context.Context, it domain.Item) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		// 出品中・本人のときだけ。購入と同時に押されても、どちらか一方だけが通る（購入は FOR UPDATE で行をロックする）
-		res, err := tx.ExecContext(ctx, `UPDATE items SET category_id = ?, title = ?, description = ?, price = ?, item_condition = ?, updated_at = ?
+		res, err := tx.ExecContext(ctx, `UPDATE items SET category_id = ?, title = ?, description = ?, price = ?, item_condition = ?,
+shipping_payer = ?, shipping_method = ?, ship_from = ?, ship_days = ?, updated_at = ?
 WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
-			it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.UpdatedAt, it.ID, it.SellerID)
+			it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Payer, it.Method, it.From, it.Days, it.UpdatedAt, it.ID, it.SellerID)
 		if err != nil {
 			return err
 		}
@@ -279,8 +284,8 @@ func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Tran
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var status domain.ItemStatus
 		// FOR UPDATE で商品行をロックし、同時購入を直列化する。
-		err := tx.QueryRowContext(ctx, `SELECT seller_id, price, status FROM items WHERE id = ? FOR UPDATE`, t.ItemID).
-			Scan(&t.SellerID, &t.Price, &status)
+		err := tx.QueryRowContext(ctx, `SELECT seller_id, price, status, shipping_method FROM items WHERE id = ? FOR UPDATE`, t.ItemID).
+			Scan(&t.SellerID, &t.Price, &status, &t.ShippingMethod)
 		if err != nil {
 			return notFound(err)
 		}
@@ -292,8 +297,14 @@ func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Tran
 		case status != domain.ItemOnSale:
 			return domain.ErrConflict
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO transactions (id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price, t.Status, t.PaymentMethod, t.DeliveryPlace, t.CreatedAt, t.UpdatedAt)
+		var a domain.ShippingAddress
+		if t.Address != nil {
+			a = *t.Address
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO transactions (id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place,
+shipping_method, ship_name, ship_postal, ship_prefecture, ship_address, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t.Price, t.Status, t.PaymentMethod, t.DeliveryPlace,
+			t.ShippingMethod, a.Name, a.PostalCode, a.Prefecture, a.Address, t.CreatedAt, t.UpdatedAt)
 		if isDuplicate(err) {
 			return domain.ErrConflict // UNIQUE(active_item_id) が最後の砦
 		}
@@ -311,10 +322,25 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.ItemID, t.BuyerID, t.SellerID, t
 
 func (s *Store) GetTransaction(ctx context.Context, id string) (domain.Transaction, error) {
 	var t domain.Transaction
-	err := s.db.QueryRowContext(ctx, `SELECT id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place, created_at, updated_at
+	var a domain.ShippingAddress
+	err := s.db.QueryRowContext(ctx, `SELECT id, item_id, buyer_id, seller_id, price, status, payment_method, delivery_place,
+shipping_method, ship_name, ship_postal, ship_prefecture, ship_address, created_at, updated_at
 FROM transactions WHERE id = ?`, id).
-		Scan(&t.ID, &t.ItemID, &t.BuyerID, &t.SellerID, &t.Price, &t.Status, &t.PaymentMethod, &t.DeliveryPlace, &t.CreatedAt, &t.UpdatedAt)
+		Scan(&t.ID, &t.ItemID, &t.BuyerID, &t.SellerID, &t.Price, &t.Status, &t.PaymentMethod, &t.DeliveryPlace,
+			&t.ShippingMethod, &a.Name, &a.PostalCode, &a.Prefecture, &a.Address, &t.CreatedAt, &t.UpdatedAt)
+	if a.PostalCode != "" {
+		t.Address = &a
+	}
 	return t, notFound(err)
+}
+
+// LastShippingAddress は最後に使った配送先（索引 buyer_id, created_at を後ろから1件）。
+func (s *Store) LastShippingAddress(ctx context.Context, buyerID string) (domain.ShippingAddress, error) {
+	var a domain.ShippingAddress
+	err := s.db.QueryRowContext(ctx, `SELECT ship_name, ship_postal, ship_prefecture, ship_address FROM transactions
+WHERE buyer_id = ? AND ship_postal <> '' ORDER BY created_at DESC LIMIT 1`, buyerID).
+		Scan(&a.Name, &a.PostalCode, &a.Prefecture, &a.Address)
+	return a, notFound(err)
 }
 
 func (s *Store) UpdateTransactionStatus(ctx context.Context, id string, from, to domain.TxStatus, item domain.ItemStatus, review *domain.Review) error {

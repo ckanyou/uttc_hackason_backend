@@ -36,7 +36,7 @@ func NormalizeSearchText(s string) (string, error) {
 	return s, nil
 }
 
-const searchPrompt = `あなたは東京大学の学生向けフリマアプリの検索アシスタントです。
+const searchPrompt = `あなたはフリマアプリの検索アシスタントです。
 利用者が書いた文を、商品検索の条件に直します。
 
 守ること:

@@ -52,7 +52,9 @@ func item(t *testing.T, s *store.Store, seller domain.User) domain.Item {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	it := domain.Item{ID: domain.NewID(), SellerID: seller.ID, CategoryID: catID, Title: "線形代数の教科書",
 		Description: "テスト", Price: 1000, Condition: domain.CondGood, Status: domain.ItemOnSale,
-		Images: []string{"https://img.test/a.webp", "https://img.test/b.webp"}, CreatedAt: now, UpdatedAt: now}
+		Images:    []string{"https://img.test/a.webp", "https://img.test/b.webp"},
+		Shipping:  domain.Shipping{Payer: domain.PayerSeller, Method: domain.ShipAnonymous, From: "東京都", Days: domain.Ship1to2},
+		CreatedAt: now, UpdatedAt: now}
 	if err := s.CreateItem(context.Background(), it); err != nil {
 		t.Fatal(err)
 	}
@@ -565,15 +567,34 @@ func TestPurchaseDetailsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer := user(t, s), user(t, s)
 	it := item(t, s, seller)
+	if got, err := s.GetItem(ctx, it.ID); err != nil || got.Shipping != it.Shipping {
+		t.Fatalf("shipping round trip: %+v %v", got.Shipping, err)
+	}
+	if _, err := s.LastShippingAddress(ctx, buyer.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("no address yet: %v", err)
+	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	addr := domain.ShippingAddress{Name: "山田 太郎", PostalCode: "1000001", Prefecture: "東京都", Address: "千代田区千代田1-1"}
 	tx, err := s.Purchase(ctx, domain.Transaction{ID: domain.NewID(), ItemID: it.ID, BuyerID: buyer.ID, Status: domain.TxPaid,
-		PaymentMethod: domain.PayApp, DeliveryPlace: "駒場キャンパス 正門前", CreatedAt: now, UpdatedAt: now})
+		PaymentMethod: domain.PayCard, Address: &addr, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.GetTransaction(ctx, tx.ID)
-	if err != nil || got.PaymentMethod != domain.PayApp || got.DeliveryPlace != "駒場キャンパス 正門前" {
+	if err != nil || got.PaymentMethod != domain.PayCard || got.ShippingMethod != domain.ShipAnonymous || got.Address == nil || *got.Address != addr {
 		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	if a, err := s.LastShippingAddress(ctx, buyer.ID); err != nil || a != addr {
+		t.Fatalf("last address: %+v %v", a, err)
+	}
+	// 取引が終わったら「さがす」の一覧（HideSold）から消える
+	if err := s.UpdateTransactionStatus(ctx, tx.ID, domain.TxPaid, domain.TxCompleted, domain.ItemSold, nil); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, Limit: 10})
+	hidden, _ := s.ListItems(ctx, usecase.ItemFilter{SellerID: seller.ID, HideSold: true, Limit: 10})
+	if len(all) != 1 || len(hidden) != 0 {
+		t.Fatalf("HideSold: all=%d hidden=%d", len(all), len(hidden))
 	}
 }
 
