@@ -21,6 +21,7 @@ import (
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
+	"github.com/ckanyou/uttc_hackason_backend/internal/ml"
 	"github.com/ckanyou/uttc_hackason_backend/internal/server"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/memory"
 	"github.com/ckanyou/uttc_hackason_backend/internal/store/mysql"
@@ -161,7 +162,13 @@ func run(log *slog.Logger) error {
 		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
 	}
 
+	models, err := ml.Load() // 埋め込んだモデルが壊れていたら起動しない（CI で気づく）
+	if err != nil {
+		log.Error("ml models", "err", err)
+		os.Exit(1)
+	}
 	h := server.Handler(ctx, server.Options{
+		ML:             models,
 		Service:        usecase.NewService(store, isOwnImage),
 		Verifier:       verifier,
 		Logger:         log,
