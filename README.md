@@ -76,8 +76,24 @@ db/migrations/         スキーマ（golang-migrate 形式）
 | 乱用 | IP・ユーザー単位のレート制限、本文 1MB 上限、10秒タイムアウト | `internal/middleware` |
 | 外部画像の埋め込み | 自分の Storage バケットの URL だけ許可 | `internal/domain` |
 | 情報漏えい | エラーの中身を返さない、ログにトークン・クエリを出さない | — |
+| 本物の画面以外からの書き込み・AI の乱用 | Firebase App Check（書き込みと AI だけ。読み取りは対象外）。`APP_CHECK_MODE` で off → monitor（記録だけ）→ enforce（拒否）と段階的に入れる | `internal/auth`, `internal/middleware` |
 
 CI では golangci-lint（gosec）、govulncheck、gitleaks も実行します（CodeQL は非公開リポジトリでは有料機能のため外しています）。
+
+## App Check の入れ方
+
+App Check は「リクエストがこのアプリの本物の画面から来たか」を確かめる仕組みです（ログインとは別）。
+スクリプトから API を直接叩く大量の出品や、AI の乱用を防ぎます。
+
+1. reCAPTCHA の管理画面でサイトキーを作る（v3。ドメインに Vercel の本番ドメインと `localhost`）。シークレットキーも控える
+2. Firebase コンソール →「App Check」→ ウェブアプリに reCAPTCHA v3 を登録（シークレットキーを入れる）
+3. Vercel の環境変数 `VITE_APPCHECK_SITE_KEY` にサイトキーを入れて再デプロイ（フロント）
+4. GitHub のリポジトリ変数に `FIREBASE_PROJECT_NUMBER`（Firebase のプロジェクト設定にある数字）と `APP_CHECK_MODE=monitor` を入れて、バックエンドを再デプロイ
+5. Cloud Run のログで `app check` の `result=ok` だけになったのを確かめてから、`APP_CHECK_MODE=enforce` にする
+
+| | 優れている点 | 優れていない点 |
+| --- | --- | --- |
+| 導入した場合 | 盗んだ ID トークンや自作スクリプトから書き込めない。AI の費用の乱用を防げる | 書き込み・AI を初めて使うときに reCAPTCHA（Google の外部スクリプト）を読む。初回表示には影響しないが、その瞬間に数百 ms かかる |
 
 ## デプロイ設定（Cloud Run）
 
@@ -98,6 +114,8 @@ GCP 側で一度だけ準備し、GitHub のリポジトリ変数（Settings →
 | GCP_WIF_PROVIDER | projects/123/locations/global/workloadIdentityPools/github/providers/github |
 | GCP_DEPLOY_SA | deployer@uttc-hackason.iam.gserviceaccount.com |
 | GCP_RUNTIME_SA | api-runtime@uttc-hackason.iam.gserviceaccount.com |
+| APP_CHECK_MODE（任意） | off（既定）/ monitor / enforce |
+| FIREBASE_PROJECT_NUMBER（App Check を使うとき） | 123456789012 |
 | ARTIFACT_REPO | api |
 | CLOUD_RUN_SERVICE | uttc-api |
 | CLOUDSQL_INSTANCE | uttc-hackason:asia-northeast1:uttc-db |
