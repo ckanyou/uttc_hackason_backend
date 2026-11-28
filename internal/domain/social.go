@@ -43,6 +43,7 @@ const (
 	NotifyComment  NotificationType = "comment"  // 自分の出品にコメント
 	NotifyPurchase NotificationType = "purchase" // 自分の出品が購入された
 	NotifyReview   NotificationType = "review"   // 取引相手から評価された
+	NotifyCancel   NotificationType = "cancel"   // 取引相手が取引をキャンセルした
 )
 
 // Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。

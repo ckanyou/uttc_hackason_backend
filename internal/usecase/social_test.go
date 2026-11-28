@@ -152,3 +152,24 @@ func TestPurchaseAndReviewNotifyAndBadges(t *testing.T) {
 		t.Fatalf("buyer: %+v", ns)
 	}
 }
+
+func TestCancelNotifiesTheOtherParty(t *testing.T) {
+	for _, who := range []string{"buyer", "seller"} {
+		svc, seller, buyer := setup(t)
+		ctx := context.Background()
+		it := newItem(t, svc, seller)
+		tx, _ := svc.Purchase(ctx, buyer, it.ID)
+		actor, other := buyer, seller
+		if who == "seller" {
+			actor, other = seller, buyer
+		}
+		before, _ := svc.Notifications(ctx, other)
+		if _, err := svc.Act(ctx, actor, tx.ID, domain.ActCancel, nil); err != nil {
+			t.Fatal(err)
+		}
+		ns, _ := svc.Notifications(ctx, other)
+		if len(ns) != len(before)+1 || ns[0].Type != domain.NotifyCancel || ns[0].ItemTitle != it.Title || ns[0].ActorID != actor.ID {
+			t.Fatalf("%s cancels: %+v", who, ns)
+		}
+	}
+}
