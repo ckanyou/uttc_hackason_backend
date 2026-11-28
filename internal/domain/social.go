@@ -1,0 +1,60 @@
+package domain
+
+import (
+	"time"
+	"unicode/utf8"
+)
+
+// MaxCommentLen はコメントの上限。DM より短く、商品ページで読み切れる長さにする。
+const MaxCommentLen = 500
+
+// Comment は商品ページの公開コメント（質問や値下げ交渉など、誰でも読める）。
+type Comment struct {
+	ID        string    `json:"id"`
+	ItemID    string    `json:"itemId"`
+	UserID    string    `json:"userId"`
+	Nickname  string    `json:"nickname"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// NormalizeComment は DM と同じ正規化（前後の空白、改行、制御文字の拒否）に、短い上限を足す。
+func NormalizeComment(body string) (string, error) {
+	b, err := NormalizeMessage(body)
+	if err != nil {
+		return "", err
+	}
+	if utf8.RuneCountInString(b) > MaxCommentLen {
+		return "", invalid("body", "500文字以内で入力してください")
+	}
+	return b, nil
+}
+
+// LikeState はいいねの状態（押した直後の画面表示に使う）。
+type LikeState struct {
+	Liked     bool `json:"liked"`
+	LikeCount int  `json:"likeCount"`
+}
+
+type NotificationType string
+
+const (
+	NotifyLike     NotificationType = "like"     // 自分の出品にいいね
+	NotifyComment  NotificationType = "comment"  // 自分の出品にコメント
+	NotifyPurchase NotificationType = "purchase" // 自分の出品が購入された
+	NotifyReview   NotificationType = "review"   // 取引相手から評価された
+)
+
+// Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。
+type Notification struct {
+	ID            string           `json:"id"`
+	UserID        string           `json:"-"`
+	Type          NotificationType `json:"type"`
+	ItemID        string           `json:"itemId,omitempty"`
+	ItemTitle     string           `json:"itemTitle,omitempty"`
+	ActorID       string           `json:"actorId,omitempty"`
+	ActorNickname string           `json:"actorNickname,omitempty"`
+	TransactionID string           `json:"transactionId,omitempty"`
+	Read          bool             `json:"read"`
+	CreatedAt     time.Time        `json:"createdAt"`
+}

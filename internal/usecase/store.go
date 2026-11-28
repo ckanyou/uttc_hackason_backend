@@ -69,4 +69,22 @@ type Store interface {
 	PerfValues(ctx context.Context, name string, since time.Time, limit int) ([]int, error)
 	// CountBadges は未読の会話と、自分の番の取引を数える（ヘッダーが数十秒ごとに呼ぶので、索引だけで数える）。
 	CountBadges(ctx context.Context, userID string) (domain.Badges, error)
+
+	// SetLike はいいねを付ける（on）/外す。商品の like_count も同じトランザクションで増減する。
+	// changed は状態が実際に変わったか（同じ操作の2回目は false。お知らせを重ねて出さないため）。
+	SetLike(ctx context.Context, userID, itemID string, on bool, at time.Time) (count int, changed bool, err error)
+	IsLiked(ctx context.Context, userID, itemID string) (bool, error)
+	// LikedItems はいいねした商品を、いいねした新しい順に返す（取り下げられた商品は除く）。
+	LikedItems(ctx context.Context, userID string, limit int) ([]domain.ItemSummary, error)
+
+	AddComment(ctx context.Context, c domain.Comment) error
+	GetComment(ctx context.Context, id string) (domain.Comment, error)
+	DeleteComment(ctx context.Context, id string) error
+	// ListComments は最新 limit 件を古い順に返す（ニックネーム付き）。
+	ListComments(ctx context.Context, itemID string, limit int) ([]domain.Comment, error)
+
+	AddNotification(ctx context.Context, n domain.Notification) error
+	// ListNotifications は新しい順に返す。
+	ListNotifications(ctx context.Context, userID string, limit int) ([]domain.Notification, error)
+	MarkNotificationsRead(ctx context.Context, userID string, at time.Time) error
 }

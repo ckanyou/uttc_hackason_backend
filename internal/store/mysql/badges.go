@@ -25,6 +25,10 @@ func (s *Store) CountBadges(ctx context.Context, userID string) (domain.Badges, 
 	if err := s.db.QueryRowContext(ctx, countUnreadSQL, userID, userID, userID, userID).Scan(&b.UnreadMessages); err != nil {
 		return b, err
 	}
-	err := s.db.QueryRowContext(ctx, countMyTurnSQL, userID, userID).Scan(&b.MyTurn)
+	if err := s.db.QueryRowContext(ctx, countMyTurnSQL, userID, userID).Scan(&b.MyTurn); err != nil {
+		return b, err
+	}
+	// 未読のお知らせ: 索引 (user_id, read_at, created_at) の先頭2列で数えられる
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL`, userID).Scan(&b.Notifications)
 	return b, err
 }

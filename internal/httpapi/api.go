@@ -61,6 +61,17 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("DELETE /api/v1/items/{id}", write(a.hideItem))
 	mux.Handle("POST /api/v1/items/{id}/purchase", write(a.purchase))
 
+	// いいね・コメント・お知らせ
+	mux.HandleFunc("GET /api/v1/items/{id}/like", a.getLike)
+	mux.Handle("PUT /api/v1/items/{id}/like", write(a.putLike))
+	mux.Handle("DELETE /api/v1/items/{id}/like", write(a.deleteLike))
+	mux.HandleFunc("GET /api/v1/items/{id}/comments", a.listComments)
+	mux.Handle("POST /api/v1/items/{id}/comments", write(a.addComment))
+	mux.Handle("DELETE /api/v1/comments/{id}", write(a.deleteComment))
+	mux.HandleFunc("GET /api/v1/users/me/likes", a.likedItems)
+	mux.HandleFunc("GET /api/v1/notifications", a.listNotifications)
+	mux.Handle("POST /api/v1/notifications/read", write(a.readNotifications))
+
 	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/me/items", a.myItems)
