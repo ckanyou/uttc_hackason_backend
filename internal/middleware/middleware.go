@@ -160,7 +160,7 @@ func CORS(allowed []string) Middleware {
 					h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
 					// X-After: DM の新着確認の起点。URL に入れると URL が毎回変わり、事前確認（OPTIONS）の
 					// キャッシュが効かなくなるので、ヘッダーで受け取る（URL を固定して事前確認を2時間に1回にする）
-					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-After, X-Firebase-AppCheck")
+					h.Set("Access-Control-Allow-Headers", "Accept-Language, Authorization, Content-Type, If-None-Match, X-After, X-Firebase-AppCheck")
 					h.Set("Access-Control-Max-Age", "7200")
 					w.WriteHeader(http.StatusNoContent)
 					return
