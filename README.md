@@ -85,9 +85,9 @@ CI では golangci-lint（gosec）、govulncheck、gitleaks も実行します�
 App Check は「リクエストがこのアプリの本物の画面から来たか」を確かめる仕組みです（ログインとは別）。
 スクリプトから API を直接叩く大量の出品や、AI の乱用を防ぎます。
 
-1. reCAPTCHA の管理画面でサイトキーを作る（v3。ドメインに Vercel の本番ドメインと `localhost`）。シークレットキーも控える
-2. Firebase コンソール →「App Check」→ ウェブアプリに reCAPTCHA v3 を登録（シークレットキーを入れる）
-3. Vercel の環境変数 `VITE_APPCHECK_SITE_KEY` にサイトキーを入れて再デプロイ（フロント）
+1. Google Cloud コンソールの reCAPTCHA で、スコアベースのウェブ用キーを作る（ドメインは Vercel の本番ドメインだけ。localhost は入れない）。新しい v3（クラシック）のキーは2024年から作れない
+2. Firebase コンソール →「App Check」→ ウェブアプリに **reCAPTCHA Enterprise** を登録し、1 のキーを入れる。Firebase 側の「適用（Enforce）」は押さない（守るのはこの API。Storage などを強制すると画像のアップロードが失敗しうる）
+3. Vercel の環境変数 `VITE_APPCHECK_SITE_KEY` に 1 のキーを入れて再デプロイ（フロント）
 4. GitHub のリポジトリ変数に `FIREBASE_PROJECT_NUMBER`（Firebase のプロジェクト設定にある数字）と `APP_CHECK_MODE=monitor` を入れて、バックエンドを再デプロイ
 5. Cloud Run のログで `app check` の `result=ok` だけになったのを確かめてから、`APP_CHECK_MODE=enforce` にする
 
