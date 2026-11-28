@@ -22,6 +22,8 @@ type AIDeps struct {
 	Gen ai.Generator
 	// Attrs があれば、説明文と並行してカテゴリ・状態・価格も提案する（nil なら提案しない）
 	Attrs ai.AttributeSuggester
+	// Market があれば、ほかのサイトの相場（Google 検索）も調べて価格を提案する（nil なら調べない）
+	Market ai.MarketPricer
 	// QA があれば商品への質問に答える。QACache は答えを覚えておく場所（nil ならここで作らない。server が作る）
 	QA      ai.Answerer
 	QACache *cache.TTL[string, string]
@@ -115,6 +117,10 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 	if req.Autofill && a.ai.Attrs != nil {
 		attrs = a.startAttributes(r, in)
 	}
+	var market <-chan ai.MarketPrice
+	if req.Autofill && a.ai.Market != nil {
+		market = a.startMarket(r, in)
+	}
 
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -145,6 +151,17 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 	} else {
 		close(attrsSent)
 	}
+	marketSent := make(chan struct{})
+	go func() {
+		defer close(marketSent)
+		if market == nil {
+			return
+		}
+		if v, ok := <-market; ok && v.Price > 0 {
+			b, _ := json.Marshal(v)
+			_ = write("event: market\ndata: %s\n\n", b)
+		}
+	}()
 
 	var first time.Duration
 	chars := 0
@@ -158,6 +175,7 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 	})
 	err = a.ai.Gen.StreamDescription(r.Context(), in, emit)
 	<-attrsSent // 提案がまだなら届くまで待つ（リクエストの期限が来れば打ち切られる）
+	<-marketSent
 	a.log.InfoContext(r.Context(), "ai describe",
 		"images", len(in.Images), "chars", chars,
 		"fetch_ms", fetched.Milliseconds(), "first_ms", first.Milliseconds(), "total_ms", time.Since(start).Milliseconds(),
@@ -173,6 +191,26 @@ func (a *API) aiDescribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = write("event: done\ndata: {}\n\n")
+}
+
+// startMarket はほかのサイトの相場を別の goroutine で調べ、できたら1回だけ送る。失敗したら何も送らずに閉じる。
+func (a *API) startMarket(r *http.Request, in ai.DescribeInput) <-chan ai.MarketPrice {
+	out := make(chan ai.MarketPrice, 1)
+	ctx := r.Context()
+	go func() {
+		defer close(out)
+		start := time.Now()
+		v, err := a.ai.Market.MarketPrice(ctx, in)
+		a.log.InfoContext(ctx, "ai market", "ms", time.Since(start).Milliseconds(), "sources", len(v.Sources), "price", v.Price, "ok", err == nil)
+		if err != nil {
+			if ctx.Err() == nil {
+				a.log.ErrorContext(ctx, "ai market failed", "err", err.Error())
+			}
+			return
+		}
+		out <- v
+	}()
+	return out
 }
 
 // startAttributes は提案を別の goroutine で作り、できたら1回だけ送る。失敗したら何も送らずに閉じる

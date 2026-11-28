@@ -238,4 +238,6 @@ func TestListItemsPagination(t *testing.T) {
 }
 
 // pin は購入のときの選択（テスト共通）。
-var pin = domain.PurchaseInput{PaymentMethod: domain.PayCash, DeliveryPlace: "駒場キャンパス 正門前"}
+var pin = domain.PurchaseInput{PaymentMethod: domain.PayCard, Address: domain.ShippingAddress{
+	Name: "山田 太郎", PostalCode: "1000001", Prefecture: "東京都", Address: "千代田区千代田1-1",
+}}

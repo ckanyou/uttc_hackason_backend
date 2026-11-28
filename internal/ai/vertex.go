@@ -168,7 +168,7 @@ func (f Fake) StreamDescription(ctx context.Context, in DescribeInput, emit func
 	if title == "" {
 		title = "こちらの商品"
 	}
-	text := fmt.Sprintf("%sを出品します。写真%d枚を添付しています。状態は「%s」です。\n授業で使っていたもので、大きな傷や汚れは見当たりません。\n【要確認】書き込みの有無を書き足してください。",
+	text := fmt.Sprintf("%sを出品します。写真%d枚を添付しています。状態は「%s」です。\nしばらく使っていたもので、大きな傷や汚れは見当たりません。\n【要確認】書き込みの有無を書き足してください。",
 		title, len(in.Images), orDefault(in.Condition, "未選択"))
 	for _, r := range splitEvery(text, 8) {
 		select {

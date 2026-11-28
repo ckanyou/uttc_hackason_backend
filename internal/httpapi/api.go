@@ -75,6 +75,7 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/users/me", a.getMe)
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/me/items", a.myItems)
+	mux.HandleFunc("GET /api/v1/users/me/address", a.myAddress)
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.Handle("PATCH /api/v1/users/me", write(a.updateMe))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
@@ -149,7 +150,9 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		OnSale:     q.Get("onSale") == "1",
 		// exclude は ID の形だけ確かめる（不正な値は無視して、除かない）
 		ExcludeSellerID: validIDOrEmpty(q.Get("exclude")),
-		Limit:           atoi(q.Get("limit")),
+		// 取引が終わった商品は「さがす」に出さない（もう買えないので）。商品ページ・プロフィールでは見られる
+		HideSold: true,
+		Limit:    atoi(q.Get("limit")),
 	}
 	if len([]rune(f.Query)) > 100 {
 		a.writeError(w, r, errBadRequest)
@@ -252,6 +255,23 @@ func (a *API) myItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, privateRevalidate)
+}
+
+// myAddress は最後に使った配送先（購入画面に最初から入れておく）。まだ無ければ null。
+func (a *API) myAddress(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	addr, err := a.svc.LastShippingAddress(r.Context(), u)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, struct {
+		Address *domain.ShippingAddress `json:"address"`
+	}{addr}, private)
 }
 
 func (a *API) purchase(w http.ResponseWriter, r *http.Request) {

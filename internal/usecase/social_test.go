@@ -147,8 +147,8 @@ func TestPurchaseAndReviewNotifyAndBadges(t *testing.T) {
 	if len(ns) != 2 || ns[0].Type != domain.NotifyReview || !ns[0].Read {
 		t.Fatalf("newest first and read: %+v", ns)
 	}
-	// 購入者には何も届いていない（自分の操作）
-	if ns, _ := svc.Notifications(ctx, buyer); len(ns) != 0 {
+	// 購入者には「発送されました」だけが届く（購入とコメントは自分の操作）
+	if ns, _ := svc.Notifications(ctx, buyer); len(ns) != 1 || ns[0].Type != domain.NotifyShipped {
 		t.Fatalf("buyer: %+v", ns)
 	}
 }

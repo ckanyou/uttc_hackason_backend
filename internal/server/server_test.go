@@ -370,30 +370,108 @@ func TestProfileHTTP(t *testing.T) {
 }
 
 // pinBody は購入のときの選択（テスト共通）。
-var pinBody = map[string]string{"paymentMethod": "cash", "deliveryPlace": "駒場キャンパス 正門前"}
+var pinAddr = map[string]string{"name": "山田 太郎", "postalCode": "100-0001", "prefecture": "東京都", "address": "千代田区千代田1-1"}
+
+var pinBody = map[string]any{"paymentMethod": "card", "shippingAddress": pinAddr}
 
 func TestPurchaseRequiresPaymentAndPlace(t *testing.T) {
 	srv := newServer(t)
 	register(t, srv, "dev:seller")
 	register(t, srv, "dev:buyer")
 	id := createItem(t, srv, "dev:seller")
-	for _, body := range []any{nil, map[string]string{"paymentMethod": "card", "deliveryPlace": "駒場"}, map[string]string{"paymentMethod": "cash", "deliveryPlace": "  "}} {
+	for _, body := range []any{
+		nil,
+		map[string]any{"paymentMethod": "card"},
+		map[string]any{"paymentMethod": "cash", "shippingAddress": pinAddr},
+		map[string]any{"paymentMethod": "card", "shippingAddress": map[string]string{"name": "山田", "postalCode": "12", "prefecture": "東京都", "address": "x"}},
+	} {
 		if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", body, nil); resp.StatusCode != 400 && resp.StatusCode != 415 {
 			t.Fatalf("%v: %d %s", body, resp.StatusCode, b)
 		}
 	}
-	resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", map[string]string{"paymentMethod": "app", "deliveryPlace": " 本郷キャンパス 赤門 "}, nil)
-	if resp.StatusCode != 201 || !strings.Contains(string(b), `"paymentMethod":"app"`) || !strings.Contains(string(b), `"deliveryPlace":"本郷キャンパス 赤門"`) {
+	resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", map[string]any{"paymentMethod": "convenience", "shippingAddress": pinAddr}, nil)
+	if resp.StatusCode != 201 || !strings.Contains(string(b), `"paymentMethod":"convenience"`) || !strings.Contains(string(b), `"postalCode":"1000001"`) {
 		t.Fatalf("purchase: %d %s", resp.StatusCode, b)
 	}
 	var tx struct{ ID string }
 	_ = json.Unmarshal(b, &tx)
 	// 当事者は取引画面で見られる。他人には存在も見せない
-	if _, b := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:seller", nil, nil); !strings.Contains(string(b), "本郷キャンパス 赤門") {
+	if _, b := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:seller", nil, nil); !strings.Contains(string(b), "千代田区千代田1-1") {
 		t.Fatalf("seller view: %s", b)
 	}
 	register(t, srv, "dev:other")
 	if resp, _ := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:other", nil, nil); resp.StatusCode != 404 {
 		t.Fatalf("other: %d", resp.StatusCode)
+	}
+}
+
+// 匿名配送では、出品者は購入者の氏名・住所を見られない（購入者は自分の分を見られる）。最後に使った配送先は本人だけが引ける。
+func TestAnonymousShippingHidesAddressFromSeller(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	resp, b := do(t, srv, "POST", "/api/v1/items", "dev:seller", map[string]any{
+		"categoryId": catID, "title": "腕時計", "price": 5000, "condition": "good",
+		"images": []string{"https://img.test/a.webp"}, "shippingPayer": "seller", "shippingMethod": "anonymous", "shipFrom": "大阪府", "shipDays": "1-2",
+	}, nil)
+	if resp.StatusCode != 201 || !strings.Contains(string(b), `"shippingMethod":"anonymous"`) || !strings.Contains(string(b), `"shipFrom":"大阪府"`) {
+		t.Fatalf("create: %d %s", resp.StatusCode, b)
+	}
+	var it domain.Item
+	_ = json.Unmarshal(b, &it)
+	if resp, b := do(t, srv, "POST", "/api/v1/items", "dev:seller", map[string]any{
+		"categoryId": catID, "title": "腕時計", "price": 5000, "condition": "good",
+		"images": []string{"https://img.test/a.webp"}, "shippingPayer": "buyer", "shippingMethod": "anonymous",
+	}, nil); resp.StatusCode != 400 {
+		t.Fatalf("anonymous + 着払い must be rejected: %d %s", resp.StatusCode, b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/address", "dev:buyer", nil, nil); string(b) != `{"address":null}` {
+		t.Fatalf("no address yet: %s", b)
+	}
+	resp, b = do(t, srv, "POST", "/api/v1/items/"+it.ID+"/purchase", "dev:buyer", pinBody, nil)
+	if resp.StatusCode != 201 {
+		t.Fatalf("purchase: %d %s", resp.StatusCode, b)
+	}
+	var tx struct{ ID string }
+	_ = json.Unmarshal(b, &tx)
+	if _, b := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:seller", nil, nil); strings.Contains(string(b), "千代田") || !strings.Contains(string(b), `"addressHidden":true`) {
+		t.Fatalf("seller must not see the address: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/transactions/"+tx.ID, "dev:buyer", nil, nil); !strings.Contains(string(b), "千代田") {
+		t.Fatalf("buyer view: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/address", "dev:buyer", nil, nil); !strings.Contains(string(b), "千代田区千代田1-1") {
+		t.Fatalf("last address: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/address", "dev:seller", nil, nil); string(b) != `{"address":null}` {
+		t.Fatalf("other user's address leaked: %s", b)
+	}
+}
+
+// 取引が終わった商品は「さがす」の一覧に出ない（商品ページは開ける）。
+func TestSoldItemsLeaveTheList(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	id := createItem(t, srv, "dev:seller")
+	_, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", pinBody, nil)
+	var tx struct{ ID string }
+	_ = json.Unmarshal(b, &tx)
+	if _, b := do(t, srv, "GET", "/api/v1/items", "", nil, nil); !strings.Contains(string(b), id) {
+		t.Fatalf("trading item should still be listed: %s", b)
+	}
+	for _, step := range []struct{ tok, act string }{{"dev:seller", "handover"}, {"dev:buyer", "complete"}} {
+		if resp, b := do(t, srv, "POST", "/api/v1/transactions/"+tx.ID+"/"+step.act, step.tok, nil, nil); resp.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", step.act, resp.StatusCode, b)
+		}
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/items", "", nil, nil); strings.Contains(string(b), id) {
+		t.Fatalf("sold item must leave the list: %s", b)
+	}
+	if resp, _ := do(t, srv, "GET", "/api/v1/items/"+id, "", nil, nil); resp.StatusCode != 200 {
+		t.Fatalf("detail: %d", resp.StatusCode)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/items", "dev:seller", nil, nil); !strings.Contains(string(b), id) {
+		t.Fatalf("my items keep sold: %s", b)
 	}
 }

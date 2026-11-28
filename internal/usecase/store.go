@@ -19,8 +19,10 @@ type ItemFilter struct {
 	SellerID   string // その人の出品だけ（マイページ用。索引 seller_id, created_at）
 	// ExcludeSellerID はその人の出品を除く（「さがす」で自分の出品を出さない。ユーザー ID は公開情報なのでログイン不要）
 	ExcludeSellerID string
-	Limit           int
-	Cursor          *Cursor
+	// HideSold は取引が終わった（売り切れの）商品を除く。「さがす」の一覧用。プロフィール・マイページ・AI の価格の参考には含める
+	HideSold bool
+	Limit    int
+	Cursor   *Cursor
 }
 
 // Cursor は (created_at, id) の組で次ページの開始位置を表す。OFFSET を使わないので深いページでも遅くならない。
@@ -55,6 +57,8 @@ type Store interface {
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
 	// 出品中でなければ domain.ErrConflict、自分の商品なら domain.ErrForbidden。
 	Purchase(ctx context.Context, tx domain.Transaction) (domain.Transaction, error)
+	// LastShippingAddress はその人が最後に使った配送先（購入画面に最初から入れておく）。無ければ ErrNotFound
+	LastShippingAddress(ctx context.Context, buyerID string) (domain.ShippingAddress, error)
 	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)
 	// UpdateTransactionStatus は現在の状態が from のときだけ更新する（同時操作の取りこぼし防止）。
 	// review が nil でなければ、同じトランザクションで評価も保存する（状態だけ進んで評価が消える、を起こさない）。
