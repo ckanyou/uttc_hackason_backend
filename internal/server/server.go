@@ -13,6 +13,7 @@ import (
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
+	"github.com/ckanyou/uttc_hackason_backend/internal/ml"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
 	"github.com/ckanyou/uttc_hackason_backend/internal/ws"
 )
@@ -25,6 +26,8 @@ type Options struct {
 	Production     bool // HSTS と X-Forwarded-For の信頼
 	// AI は nil なら無効。Limits が nil ならここで既定値を入れる。
 	AI *httpapi.AIDeps
+	// ML は独自モデル（MerRec で学習）。nil なら /ml は 503
+	ML *ml.Models
 	// AppCheckMode は off / monitor / enforce。AppCheck は検証器（off なら nil でよい）
 	AppCheckMode string
 	AppCheck     middleware.AppCheckVerifier
@@ -57,6 +60,9 @@ func Handler(ctx context.Context, o Options) http.Handler {
 	allowed := map[string]bool{}
 	for _, origin := range o.AllowedOrigins {
 		allowed[origin] = true
+	}
+	if o.ML != nil {
+		api.SetML(o.ML)
 	}
 	api.SetSockets(&httpapi.SocketDeps{
 		Verifier: o.Verifier,

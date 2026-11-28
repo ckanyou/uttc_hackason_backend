@@ -12,6 +12,7 @@ import (
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
+	"github.com/ckanyou/uttc_hackason_backend/internal/ml"
 	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
 )
 
@@ -22,6 +23,7 @@ type API struct {
 	perfLimits  *middleware.RateLimiter
 	ai          *AIDeps
 	sockets     *SocketDeps
+	models      *ml.Models
 	// TrustProxy は X-Forwarded-For を信じるか（Cloud Run の本番だけ true）。計測の IP ごとの回数制限に使う
 	TrustProxy bool
 }
@@ -77,6 +79,8 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("POST /api/v1/users/me", write(a.registerMe))
 	mux.HandleFunc("GET /api/v1/users/me/items", a.myItems)
 	mux.HandleFunc("GET /api/v1/users/me/address", a.myAddress)
+	mux.HandleFunc("GET /api/v1/ml/estimate", a.mlEstimate)
+	mux.HandleFunc("GET /api/v1/recommendations", a.recommendations)
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.Handle("PATCH /api/v1/users/me", write(a.updateMe))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)

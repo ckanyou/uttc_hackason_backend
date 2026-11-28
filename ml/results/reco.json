@@ -1,0 +1,25 @@
+{
+ "pairs": {
+  "train": 2202754,
+  "test": 550689
+ },
+ "sigma_log_price": {
+  "same_category": 1.0491704148301357,
+  "different_category": 1.2900656588062682
+ },
+ "next_category_top1": {
+  "markov": 0.6810994953594497,
+  "popularity": 0.35186284817746494
+ },
+ "next_category_top3": {
+  "markov": 0.8323972332841223,
+  "popularity": 0.6184053068065641
+ },
+ "hit_rate_at_10_of_100": {
+  "model": 0.50105,
+  "category_only": 0.3809,
+  "price_only": 0.1962,
+  "popularity": 5e-05
+ },
+ "hit_rate_at_10_random": 0.1
+}

@@ -1,0 +1,232 @@
+{
+ "Arts & Crafts": {
+  "components": 3,
+  "tiers_usd": [
+   9.5,
+   26.41,
+   101.33
+  ],
+  "train_items": 6989,
+  "test_outlier_rate": 0.008838383838383838,
+  "typical_usd": [
+   2.71,
+   399.3
+  ]
+ },
+ "Beauty": {
+  "components": 2,
+  "tiers_usd": [
+   15.66,
+   56.11
+  ],
+  "train_items": 118108,
+  "test_outlier_rate": 0.008972493591076006,
+  "typical_usd": [
+   3.02,
+   367.81
+  ]
+ },
+ "Books": {
+  "components": 3,
+  "tiers_usd": [
+   11.65,
+   37.83,
+   139.6
+  ],
+  "train_items": 34844,
+  "test_outlier_rate": 0.006610316428261812,
+  "typical_usd": [
+   3.01,
+   574.06
+  ]
+ },
+ "Electronics": {
+  "components": 3,
+  "tiers_usd": [
+   13.93,
+   52.52,
+   228.61
+  ],
+  "train_items": 131248,
+  "test_outlier_rate": 0.004685920798750421,
+  "typical_usd": [
+   3.01,
+   1202.34
+  ]
+ },
+ "Garden & Outdoor": {
+  "components": 3,
+  "tiers_usd": [
+   10.05,
+   30.5,
+   119.03
+  ],
+  "train_items": 7069,
+  "test_outlier_rate": 0.013577023498694517,
+  "typical_usd": [
+   2.75,
+   553.15
+  ]
+ },
+ "Handmade": {
+  "components": 4,
+  "tiers_usd": [
+   6.19,
+   13.93,
+   39.54,
+   128.0
+  ],
+  "train_items": 18976,
+  "test_outlier_rate": 0.01338306274681878,
+  "typical_usd": [
+   2.94,
+   424.39
+  ]
+ },
+ "Home": {
+  "components": 2,
+  "tiers_usd": [
+   16.65,
+   57.56
+  ],
+  "train_items": 124283,
+  "test_outlier_rate": 0.006347876522523684,
+  "typical_usd": [
+   3.01,
+   493.58
+  ]
+ },
+ "Kids": {
+  "components": 2,
+  "tiers_usd": [
+   13.2,
+   38.64
+  ],
+  "train_items": 156464,
+  "test_outlier_rate": 0.008541204126942667,
+  "typical_usd": [
+   3.01,
+   232.56
+  ]
+ },
+ "Men": {
+  "components": 2,
+  "tiers_usd": [
+   20.87,
+   97.29
+  ],
+  "train_items": 186179,
+  "test_outlier_rate": 0.010422194391967905,
+  "typical_usd": [
+   3.86,
+   698.42
+  ]
+ },
+ "Office": {
+  "components": 2,
+  "tiers_usd": [
+   12.42,
+   42.58
+  ],
+  "train_items": 6713,
+  "test_outlier_rate": 0.003986048829098156,
+  "typical_usd": [
+   2.68,
+   299.92
+  ]
+ },
+ "Other": {
+  "components": 3,
+  "tiers_usd": [
+   12.65,
+   45.64,
+   188.3
+  ],
+  "train_items": 34740,
+  "test_outlier_rate": 0.007003618536243726,
+  "typical_usd": [
+   3.01,
+   1092.95
+  ]
+ },
+ "Pet Supplies": {
+  "components": 2,
+  "tiers_usd": [
+   13.1,
+   52.36
+  ],
+  "train_items": 5556,
+  "test_outlier_rate": 0.005333333333333333,
+  "typical_usd": [
+   2.75,
+   315.41
+  ]
+ },
+ "Sports & outdoors": {
+  "components": 2,
+  "tiers_usd": [
+   19.86,
+   93.58
+  ],
+  "train_items": 30160,
+  "test_outlier_rate": 0.009123842747886758,
+  "typical_usd": [
+   3.04,
+   898.34
+  ]
+ },
+ "Tools": {
+  "components": 3,
+  "tiers_usd": [
+   15.37,
+   53.28,
+   147.51
+  ],
+  "train_items": 3606,
+  "test_outlier_rate": 0.0053475935828877,
+  "typical_usd": [
+   4.0,
+   791.05
+  ]
+ },
+ "Toys & Collectibles": {
+  "components": 2,
+  "tiers_usd": [
+   15.32,
+   66.95
+  ],
+  "train_items": 356364,
+  "test_outlier_rate": 0.009720561052517125,
+  "typical_usd": [
+   2.63,
+   548.77
+  ]
+ },
+ "Vintage & collectibles": {
+  "components": 2,
+  "tiers_usd": [
+   17.89,
+   86.19
+  ],
+  "train_items": 91125,
+  "test_outlier_rate": 0.009409488633865365,
+  "typical_usd": [
+   2.86,
+   793.14
+  ]
+ },
+ "Women": {
+  "components": 3,
+  "tiers_usd": [
+   13.53,
+   38.63,
+   145.99
+  ],
+  "train_items": 697416,
+  "test_outlier_rate": 0.010183405809302083,
+  "typical_usd": [
+   3.2,
+   849.71
+  ]
+ }
+}
