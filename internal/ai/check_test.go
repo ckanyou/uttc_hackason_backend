@@ -18,14 +18,16 @@ func TestRuleCheck(t *testing.T) {
 		{CheckInput{Title: "線形代数の教科書", Description: "書き込みなし"}, LevelOK},
 		{CheckInput{Title: "数学の過去問まとめ"}, LevelCaution},
 		{CheckInput{Title: "未開封", Description: "ワインのセット"}, LevelNG},
-		{CheckInput{Title: "過去問と学生証ケース"}, LevelNG}, // 厳しい方
+		{CheckInput{Title: "過去問と学生証"}, LevelNG}, // 厳しい方
+		{CheckInput{Title: "学生証ケース", Description: "ワイングラス2個"}, LevelOK},   // 入れ物・付属品は引っかけない
+		{CheckInput{Title: "学生証ケース", Description: "学生証も付けます"}, LevelNG}, // 本体も出てくれば引っかける
 	}
 	for _, c := range cases {
 		if got := RuleCheck(c.in); got.Level != c.want {
 			t.Errorf("%+v: got %s want %s", c.in, got.Level, c.want)
 		}
 	}
-	a := RuleCheck(CheckInput{Title: "過去問と学生証ケース"})
+	a := RuleCheck(CheckInput{Title: "過去問と学生証"})
 	if len(a.Reasons) != 2 {
 		t.Fatalf("reasons: %v", a.Reasons)
 	}

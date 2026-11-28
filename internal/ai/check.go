@@ -58,13 +58,38 @@ func RuleCheck(in CheckInput) Assessment {
 	a := Assessment{Level: LevelOK, Reasons: []string{}}
 	for _, r := range rules {
 		for _, w := range r.words {
-			if strings.Contains(text, w) {
+			if containsItself(text, w) {
 				a = a.merge(Assessment{Level: r.level, Reasons: []string{r.reason}})
 				break
 			}
 		}
 	}
 	return a
+}
+
+// 入れ物・付属品を表す語。「学生証ケース」「ワイングラス」はその物自体ではないので引っかけない。
+var containerSuffixes = []string{"ケース", "入れ", "ホルダー", "カバー", "グラス", "オープナー", "スタンド"}
+
+// containsItself は w が「その物自体」として出てくるか（後ろが入れ物の語でない出現が1つでもあるか）。
+func containsItself(text, w string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], w)
+		if j < 0 {
+			return false
+		}
+		rest := text[i+j+len(w):]
+		container := false
+		for _, suf := range containerSuffixes {
+			if strings.HasPrefix(rest, suf) {
+				container = true
+				break
+			}
+		}
+		if !container {
+			return true
+		}
+		i += j + len(w)
+	}
 }
 
 // merge は厳しい方の段階を取り、理由をまとめる（重複は除く。最大3つ）。
