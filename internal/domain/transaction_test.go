@@ -8,14 +8,14 @@ import (
 // 全状態×全操作×全役割を総当たりし、許可された5通り以外はすべて拒否されることを確認する。
 func TestNextStatus_AllCombinations(t *testing.T) {
 	allowed := map[transitionKey]TxStatus{
-		{TxPaid, ActHandover, RoleSeller}:        TxHandedOver,
-		{TxHandedOver, ActReview, RoleBuyer}:     TxBuyerReviewed,
-		{TxBuyerReviewed, ActReview, RoleSeller}: TxCompleted,
-		{TxPaid, ActCancel, RoleBuyer}:           TxCanceled,
-		{TxPaid, ActCancel, RoleSeller}:          TxCanceled,
+		{TxPaid, ActHandover, RoleSeller}:          TxHandedOver,
+		{TxHandedOver, ActComplete, RoleBuyer}:     TxCompleted,
+		{TxBuyerReviewed, ActComplete, RoleSeller}: TxCompleted, // 以前の流れで止まっている取引
+		{TxPaid, ActCancel, RoleBuyer}:             TxCanceled,
+		{TxPaid, ActCancel, RoleSeller}:            TxCanceled,
 	}
 	states := []TxStatus{TxPaid, TxHandedOver, TxBuyerReviewed, TxCompleted, TxCanceled}
-	actions := []TxAction{ActHandover, ActReview, ActCancel}
+	actions := []TxAction{ActHandover, ActComplete, ActCancel}
 	roles := []Role{RoleBuyer, RoleSeller}
 
 	for _, s := range states {
@@ -56,6 +56,15 @@ func TestItemStatusAfter(t *testing.T) {
 	for in, want := range cases {
 		if got := ItemStatusAfter(in); got != want {
 			t.Errorf("%s: got %s want %s", in, got, want)
+		}
+	}
+}
+
+func TestCanComment(t *testing.T) {
+	want := map[TxStatus]bool{TxPaid: false, TxHandedOver: true, TxBuyerReviewed: true, TxCompleted: true, TxCanceled: false}
+	for s, w := range want {
+		if s.CanComment() != w {
+			t.Errorf("%s: %v", s, !w)
 		}
 	}
 }

@@ -19,26 +19,16 @@ func (s *Store) UpdateProfile(_ context.Context, userID string, in domain.Profil
 	return nil
 }
 
-func (s *Store) UserStats(_ context.Context, userID string) (domain.Ratings, int, int, error) {
+func (s *Store) UserStats(_ context.Context, userID string) (comments, sold, onSale int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var r domain.Ratings
 	for _, rs := range s.reviews {
 		for _, v := range rs {
-			if v.RevieweeID != userID {
-				continue
-			}
-			switch v.Rating {
-			case domain.RatingGood:
-				r.Good++
-			case domain.RatingNormal:
-				r.Normal++
-			case domain.RatingBad:
-				r.Bad++
+			if v.RevieweeID == userID && v.Comment != "" {
+				comments++
 			}
 		}
 	}
-	var sold, onSale int
 	for _, t := range s.txs {
 		if t.SellerID == userID && t.Status == domain.TxCompleted {
 			sold++
@@ -49,7 +39,19 @@ func (s *Store) UserStats(_ context.Context, userID string) (domain.Ratings, int
 			onSale++
 		}
 	}
-	return r, sold, onSale, nil
+	return comments, sold, onSale, nil
+}
+
+func (s *Store) AddReview(_ context.Context, r domain.Review) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.reviews[r.TransactionID] {
+		if v.ReviewerID == r.ReviewerID {
+			return domain.ErrConflict
+		}
+	}
+	s.reviews[r.TransactionID] = append(s.reviews[r.TransactionID], r)
+	return nil
 }
 
 func (s *Store) ReceivedReviews(_ context.Context, userID string, limit int) ([]domain.ReceivedReview, error) {
@@ -59,14 +61,14 @@ func (s *Store) ReceivedReviews(_ context.Context, userID string, limit int) ([]
 	for txID, rs := range s.reviews {
 		t := s.txs[txID]
 		for _, v := range rs {
-			if v.RevieweeID != userID {
+			if v.RevieweeID != userID || v.Comment == "" {
 				continue
 			}
 			as := domain.RoleBuyer
 			if t.SellerID == userID {
 				as = domain.RoleSeller
 			}
-			out = append(out, domain.ReceivedReview{ID: v.ID, Rating: v.Rating, Comment: v.Comment, ReviewerID: v.ReviewerID,
+			out = append(out, domain.ReceivedReview{ID: v.ID, Comment: v.Comment, ReviewerID: v.ReviewerID,
 				ReviewerNickname: s.users[v.ReviewerID].Nickname, ItemTitle: s.items[t.ItemID].Title, As: as, CreatedAt: v.CreatedAt})
 		}
 	}

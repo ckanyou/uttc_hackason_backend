@@ -45,29 +45,24 @@ func TestProfileStatsAndReviews(t *testing.T) {
 	it := newItem(t, svc, seller)
 	newItem(t, svc, seller)
 	tx, _ := svc.Purchase(ctx, buyer, it.ID, pin)
-	steps := []struct {
-		u  domain.User
-		a  domain.TxAction
-		in *domain.ReviewInput
-	}{
-		{seller, domain.ActHandover, nil},
-		{buyer, domain.ActReview, &domain.ReviewInput{Rating: domain.RatingGood, Comment: "丁寧でした"}},
-		{seller, domain.ActReview, &domain.ReviewInput{Rating: domain.RatingNormal}},
+	if _, err := svc.Act(ctx, seller, tx.ID, domain.ActHandover); err != nil {
+		t.Fatal(err)
 	}
-	for _, s := range steps {
-		if _, err := svc.Act(ctx, s.u, tx.ID, s.a, s.in); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := svc.Act(ctx, buyer, tx.ID, domain.ActComplete); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Comment(ctx, buyer, tx.ID, domain.CommentInput{Comment: "丁寧でした"}); err != nil {
+		t.Fatal(err)
 	}
 	p, err := svc.Profile(ctx, seller.ID)
-	if err != nil || p.Ratings != (domain.Ratings{Good: 1}) || p.Sold != 1 || p.OnSale != 1 {
+	if err != nil || p.Comments != 1 || p.Sold != 1 || p.OnSale != 1 {
 		t.Fatalf("seller profile: %+v %v", p, err)
 	}
 	rs, _ := svc.ReceivedReviews(ctx, seller.ID)
 	if len(rs) != 1 || rs[0].ReviewerNickname != buyer.Nickname || rs[0].As != domain.RoleSeller || rs[0].ItemTitle != it.Title || rs[0].Comment != "丁寧でした" {
 		t.Fatalf("reviews: %+v", rs)
 	}
-	if p, _ := svc.Profile(ctx, buyer.ID); p.Ratings != (domain.Ratings{Normal: 1}) || p.Sold != 0 {
+	if p, _ := svc.Profile(ctx, buyer.ID); p.Comments != 0 || p.Sold != 0 {
 		t.Fatalf("buyer profile: %+v", p)
 	}
 	items, _ := svc.UserItems(ctx, seller.ID)

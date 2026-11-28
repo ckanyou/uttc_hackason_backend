@@ -36,25 +36,17 @@ func (in *ProfileInput) Validate(isOwnImage ImageURLChecker) error {
 	return nil
 }
 
-// Ratings は受け取った評価の数（3段階）。
-type Ratings struct {
-	Good   int `json:"good"`
-	Normal int `json:"normal"`
-	Bad    int `json:"bad"`
-}
-
-// Profile は他人にも見せるプロフィール。User の項目に、評価と取引の実績を足したもの。
+// Profile は他人にも見せるプロフィール。User の項目に、取引コメントの数と取引の実績を足したもの。
 type Profile struct {
 	User
-	Ratings Ratings `json:"ratings"`
-	Sold    int     `json:"sold"`   // 出品者として取引を完了した数
-	OnSale  int     `json:"onSale"` // いま出品中の数
+	Comments int `json:"comments"` // 受け取った取引コメントの数
+	Sold     int `json:"sold"`     // 出品者として取引を完了した数
+	OnSale   int `json:"onSale"`   // いま出品中の数
 }
 
-// ReceivedReview は受け取った評価1件（プロフィールに並べる）。
+// ReceivedReview は受け取った取引コメント1件（プロフィールに並べる。誰でも読める）。
 type ReceivedReview struct {
 	ID               string    `json:"id"`
-	Rating           int       `json:"rating"`
 	Comment          string    `json:"comment"`
 	ReviewerID       string    `json:"reviewerId"`
 	ReviewerNickname string    `json:"reviewerNickname"`

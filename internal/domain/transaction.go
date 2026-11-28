@@ -16,7 +16,7 @@ type TxAction string
 
 const (
 	ActHandover TxAction = "handover" // 出品者: 受け渡し完了
-	ActReview   TxAction = "review"   // 購入者→出品者の順に評価
+	ActComplete TxAction = "complete" // 購入者: 受け取り完了（これで取引完了）
 	ActCancel   TxAction = "cancel"   // 支払済の間だけ
 )
 
@@ -60,11 +60,12 @@ type transitionKey struct {
 
 // transitions は取引で許される遷移の一覧。ここに無い組み合わせはすべて拒否する。
 var transitions = map[transitionKey]TxStatus{
-	{TxPaid, ActHandover, RoleSeller}:        TxHandedOver,
-	{TxHandedOver, ActReview, RoleBuyer}:     TxBuyerReviewed,
-	{TxBuyerReviewed, ActReview, RoleSeller}: TxCompleted,
-	{TxPaid, ActCancel, RoleBuyer}:           TxCanceled,
-	{TxPaid, ActCancel, RoleSeller}:          TxCanceled,
+	{TxPaid, ActHandover, RoleSeller}:      TxHandedOver,
+	{TxHandedOver, ActComplete, RoleBuyer}: TxCompleted,
+	// 以前の流れ（購入者が評価済み）で止まっている取引は、出品者が完了にできる
+	{TxBuyerReviewed, ActComplete, RoleSeller}: TxCompleted,
+	{TxPaid, ActCancel, RoleBuyer}:             TxCanceled,
+	{TxPaid, ActCancel, RoleSeller}:            TxCanceled,
 }
 
 // NextStatus は遷移後の状態を返す。許されない操作なら ErrConflict。

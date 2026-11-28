@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -68,30 +69,46 @@ func TestTransactionPageFlow(t *testing.T) {
 	if resp, _ := do(t, srv, "POST", path+"/handover", "dev:seller", nil, nil); resp.StatusCode != 200 {
 		t.Fatal("handover")
 	}
-	// 本文なし（415）・★なし・範囲外・長すぎるコメント（400）は、どれも状態を進めない
-	for _, body := range []any{nil, map[string]any{"rating": 0}, map[string]any{"rating": 4}, map[string]any{"rating": 3, "comment": strings.Repeat("あ", 501)}} {
-		if resp, b := do(t, srv, "POST", path+"/review", "dev:buyer", body, nil); resp.StatusCode != 400 && resp.StatusCode != 415 {
+	if resp, _ := do(t, srv, "POST", path+"/review", "dev:buyer", map[string]any{"rating": 3}, nil); resp.StatusCode != 404 {
+		t.Fatal("評価の操作は無くなった")
+	}
+	if resp, b := do(t, srv, "POST", path+"/complete", "dev:buyer", nil, nil); resp.StatusCode != 200 {
+		t.Fatalf("complete: %d %s", resp.StatusCode, b)
+	}
+	if v := view("dev:seller"); v.Transaction.Status != domain.TxCompleted || v.WaitingOn != "" {
+		t.Fatalf("completed: %+v", v)
+	}
+	// コメント: 本文なし（415）・空・長すぎ（400）は保存しない
+	for _, body := range []any{nil, map[string]any{"comment": ""}, map[string]any{"comment": strings.Repeat("あ", 501)}} {
+		if resp, b := do(t, srv, "POST", path+"/comment", "dev:buyer", body, nil); resp.StatusCode != 400 && resp.StatusCode != 415 {
 			t.Errorf("%v: %d %s", body, resp.StatusCode, b)
 		}
 	}
-	if v := view("dev:buyer"); v.Transaction.Status != domain.TxHandedOver {
-		t.Fatalf("不正な評価で状態が進んだ: %s", v.Transaction.Status)
+	if resp, b := do(t, srv, "POST", path+"/comment", "dev:buyer", map[string]any{"comment": "ありがとうございました"}, nil); resp.StatusCode != 201 {
+		t.Fatalf("comment: %d %s", resp.StatusCode, b)
 	}
-	if resp, b := do(t, srv, "POST", path+"/review", "dev:buyer", map[string]any{"rating": 3, "comment": "ありがとうございました"}, nil); resp.StatusCode != 200 {
-		t.Fatalf("buyer review: %d %s", resp.StatusCode, b)
+	if resp, _ := do(t, srv, "POST", path+"/comment", "dev:buyer", map[string]any{"comment": "2つ目"}, nil); resp.StatusCode != 409 {
+		t.Fatal("2つ目は 409")
 	}
-	if v := view("dev:seller"); v.WaitingOn != "seller" || len(v.Reviews) != 1 || v.Reviews[0].Comment != "ありがとうございました" {
-		t.Fatalf("after buyer review: %+v", v)
+	if v := view("dev:seller"); len(v.Reviews) != 1 || v.Reviews[0].Comment != "ありがとうございました" {
+		t.Fatalf("after comment: %+v", v)
 	}
-	if resp, _ := do(t, srv, "POST", path+"/review", "dev:seller", map[string]any{"rating": 2}, nil); resp.StatusCode != 200 {
-		t.Fatal("seller review")
-	}
-	if v := view("dev:buyer"); v.Transaction.Status != domain.TxCompleted || v.WaitingOn != "" || len(v.Reviews) != 2 {
-		t.Fatalf("completed: %+v", v)
+	// 出品者のプロフィールで誰でも読める
+	_, b = do(t, srv, "GET", "/api/v1/users/"+v0SellerID(t, srv)+"/reviews", "", nil, nil)
+	if !strings.Contains(string(b), "ありがとうございました") {
+		t.Fatalf("public comments: %s", b)
 	}
 
 	register(t, srv, "dev:other")
 	if resp, _ := do(t, srv, "POST", path+"/conversation", "dev:other", nil, nil); resp.StatusCode != 404 {
 		t.Fatal("当事者以外は 404")
 	}
+}
+
+func v0SellerID(t *testing.T, srv *httptest.Server) string {
+	t.Helper()
+	_, b := do(t, srv, "GET", "/api/v1/users/me", "dev:seller", nil, nil)
+	var u struct{ ID string }
+	_ = json.Unmarshal(b, &u)
+	return u.ID
 }

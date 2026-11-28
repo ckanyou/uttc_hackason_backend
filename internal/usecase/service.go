@@ -87,11 +87,11 @@ func (s *Service) Profile(ctx context.Context, id string) (domain.Profile, error
 	if err != nil {
 		return domain.Profile{}, err
 	}
-	r, sold, onSale, err := s.store.UserStats(ctx, id)
+	comments, sold, onSale, err := s.store.UserStats(ctx, id)
 	if err != nil {
 		return domain.Profile{}, err
 	}
-	return domain.Profile{User: u, Ratings: r, Sold: sold, OnSale: onSale}, nil
+	return domain.Profile{User: u, Comments: comments, Sold: sold, OnSale: onSale}, nil
 }
 
 func (s *Service) UpdateProfile(ctx context.Context, u domain.User, in domain.ProfileInput) (domain.User, error) {
@@ -282,8 +282,8 @@ func (s *Service) Transaction(ctx context.Context, user domain.User, id string) 
 	return tx, nil
 }
 
-// Act は取引を進める。評価（ActReview）は in が必須で、状態の更新と同じトランザクションで保存する。
-func (s *Service) Act(ctx context.Context, user domain.User, id string, action domain.TxAction, in *domain.ReviewInput) (domain.Transaction, error) {
+// Act は取引を進める（受け渡し・受け取り・キャンセル）。取引コメントは別の操作（Comment）。
+func (s *Service) Act(ctx context.Context, user domain.User, id string, action domain.TxAction) (domain.Transaction, error) {
 	tx, err := s.Transaction(ctx, user, id)
 	if err != nil {
 		return domain.Transaction{}, err
@@ -293,29 +293,12 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 	if err != nil {
 		return domain.Transaction{}, err
 	}
-	var review *domain.Review
-	if action == domain.ActReview {
-		if in == nil {
-			return domain.Transaction{}, &domain.ValidationError{Field: "rating", Message: "評価を選んでください"}
-		}
-		if err := in.Validate(); err != nil {
-			return domain.Transaction{}, err
-		}
-		reviewee := tx.SellerID
-		if role == domain.RoleSeller {
-			reviewee = tx.BuyerID
-		}
-		review = &domain.Review{
-			ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: user.ID, RevieweeID: reviewee,
-			Rating: in.Rating, Comment: in.Comment, CreatedAt: s.now().UTC(),
-		}
-	}
-	if err := s.store.UpdateTransactionStatus(ctx, tx.ID, tx.Status, next, domain.ItemStatusAfter(next), review); err != nil {
+	if err := s.store.UpdateTransactionStatus(ctx, tx.ID, tx.Status, next, domain.ItemStatusAfter(next), nil); err != nil {
 		return domain.Transaction{}, err
 	}
 	tx.Status, tx.UpdatedAt = next, s.now().UTC()
 	s.firstPage.Clear()
-	// キャンセルは片方だけで決まるので、相手に必ず知らせる（評価は評価された人に知らせる）
+	// キャンセルは片方だけで決まるので、相手に必ず知らせる
 	if action == domain.ActCancel {
 		other := tx.SellerID
 		if role == domain.RoleSeller {
@@ -327,12 +310,34 @@ func (s *Service) Act(ctx context.Context, user domain.User, id string, action d
 		}
 		s.notify(ctx, other, user, n)
 	}
-	if review != nil {
-		n := domain.Notification{Type: domain.NotifyReview, ItemID: tx.ItemID, TransactionID: tx.ID}
-		if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
-			n.ItemTitle = it.Title
-		}
-		s.notify(ctx, review.RevieweeID, user, n)
-	}
 	return tx, nil
+}
+
+// Comment は取引相手へのコメント。当事者が、受け渡しが済んだ後に1つずつ書ける。相手のプロフィールで誰でも読める。
+func (s *Service) Comment(ctx context.Context, user domain.User, id string, in domain.CommentInput) (domain.Review, error) {
+	tx, err := s.Transaction(ctx, user, id)
+	if err != nil {
+		return domain.Review{}, err
+	}
+	if !tx.Status.CanComment() {
+		return domain.Review{}, domain.ErrConflict
+	}
+	if err := in.Validate(); err != nil {
+		return domain.Review{}, err
+	}
+	role, _ := tx.RoleOf(user.ID)
+	reviewee := tx.SellerID
+	if role == domain.RoleSeller {
+		reviewee = tx.BuyerID
+	}
+	r := domain.Review{ID: domain.NewID(), TransactionID: tx.ID, ReviewerID: user.ID, RevieweeID: reviewee, Comment: in.Comment, CreatedAt: s.now()}
+	if err := s.store.AddReview(ctx, r); err != nil {
+		return domain.Review{}, err
+	}
+	n := domain.Notification{Type: domain.NotifyReview, ItemID: tx.ItemID, TransactionID: tx.ID}
+	if it, err := s.store.GetItem(ctx, tx.ItemID); err == nil {
+		n.ItemTitle = it.Title
+	}
+	s.notify(ctx, reviewee, user, n)
+	return r, nil
 }
