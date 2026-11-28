@@ -81,8 +81,14 @@ type checkRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	CategoryID  string `json:"categoryId"`
+	Condition   string `json:"condition"`
 	Price       int    `json:"price"`
+	// Images は写真の URL（このアプリのストレージのものだけ。最初の2枚を見る）
+	Images []string `json:"images"`
 }
+
+// maxCheckImages は出品前チェックで見る写真の数（待ち時間と料金を抑える。1〜2枚で食い違いは分かる）
+const maxCheckImages = 2
 
 type checkResponse struct {
 	ai.Assessment
@@ -109,7 +115,11 @@ func (a *API) aiItemCheck(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errBadRequest)
 		return
 	}
-	in := ai.CheckInput{Title: req.Title, Description: req.Description, Price: req.Price}
+	if len(req.Images) > ai.MaxImages {
+		a.writeError(w, r, errBadRequest)
+		return
+	}
+	in := ai.CheckInput{Title: req.Title, Description: req.Description, Price: req.Price, Condition: conditionLabels[domain.Condition(req.Condition)]}
 	if cs, err := a.svc.Categories(r.Context()); err == nil {
 		for _, c := range cs {
 			if c.ID == req.CategoryID {
@@ -124,6 +134,18 @@ func (a *API) aiItemCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
+	if urls := req.Images[:min(len(req.Images), maxCheckImages)]; len(urls) > 0 && a.ai.Images != nil {
+		imgs, err := a.ai.Images.FetchAll(ctx, urls)
+		switch {
+		case err == nil:
+			in.Images = imgs
+		case ai.IsBadImage(err):
+			a.writeError(w, r, errBadRequest) // 外部の URL など
+			return
+		default:
+			a.log.Warn("item check: image fetch failed", "err", err) // 写真なしで判定を続ける
+		}
+	}
 	got, err := a.ai.Checker.CheckItem(ctx, in)
 	if err != nil {
 		a.log.Warn("ai item check failed", "err", err)
