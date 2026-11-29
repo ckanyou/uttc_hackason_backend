@@ -12,9 +12,9 @@ import (
 
 // おすすめ（さがす画面の上の段）。
 //
-// 手がかり: いいね（重み1）・問い合わせ（購入希望の DM, 重み1.5）・購入（重み2）をした商品のカテゴリと価格。
+// 手がかり: いいね（重み1）・問い合わせ（購入希望の DM, 重み1.5）・購入（重み2）をした商品のカテゴリ・価格・状態・送料の負担。
 // 候補: 新しい出品中の商品（自分の出品と、手がかりの商品そのものは除く）。
-// 点数: MerRec のセッションで学んだ「次に見る確率」（カテゴリの移り変わり × 価格の近さ）。ml.Reco を参照。
+// 点数: MerRec のセッションで学んだ「次に見られやすさ」（カテゴリ・価格・状態・送料の4つ）。ml.Reco を参照。
 // 手がかりが無い人（ログインしていない・まだ何もしていない）には、いいねの多い順に出す。
 const (
 	recoLimit    = 8
@@ -74,7 +74,7 @@ func (a *API) recommendations(w http.ResponseWriter, r *http.Request) {
 func (a *API) recoSeeds(ctx context.Context, u domain.User) []seedItem {
 	seen := map[string]bool{}
 	var out []seedItem
-	add := func(id, title, categoryID string, price int, weight float64) {
+	add := func(id, title, categoryID string, price int, cond domain.Condition, payer domain.ShippingPayer, weight float64) {
 		if seen[id] || len(out) >= recoMaxSeeds {
 			return
 		}
@@ -83,14 +83,14 @@ func (a *API) recoSeeds(ctx context.Context, u domain.User) []seedItem {
 			return
 		}
 		seen[id] = true
-		out = append(out, seedItem{seed: ml.Seed{Category: cat, PriceUSD: float64(price) / ml.JPYPerUSD, Weight: weight}, id: id, title: title})
+		out = append(out, seedItem{seed: ml.Seed{Item: recoItemOf(cat, price, cond, payer), Weight: weight}, id: id, title: title})
 	}
 	addByID := func(id string, weight float64) {
 		if seen[id] || len(out) >= recoMaxSeeds {
 			return
 		}
 		if it, err := a.svc.GetItem(ctx, id); err == nil {
-			add(it.ID, it.Title, it.CategoryID, it.Price, weight)
+			add(it.ID, it.Title, it.CategoryID, it.Price, it.Condition, it.Payer, weight)
 		}
 	}
 	if txs, err := a.svc.Transactions(ctx, u, domain.RoleBuyer); err == nil {
@@ -109,7 +109,7 @@ func (a *API) recoSeeds(ctx context.Context, u domain.User) []seedItem {
 	}
 	if likes, err := a.svc.LikedItems(ctx, u); err == nil {
 		for _, l := range likes {
-			add(l.ID, l.Title, l.CategoryID, l.Price, 1)
+			add(l.ID, l.Title, l.CategoryID, l.Price, l.Condition, l.Payer, 1)
 		}
 	}
 	return out
@@ -136,15 +136,15 @@ func (a *API) rank(cands []domain.ItemSummary, seeds []seedItem) recoResponse {
 		if !ok {
 			continue
 		}
-		usd := float64(c.Price) / ml.JPYPerUSD
-		sc, ok := a.models.Reco.Score(ss, cat, usd)
+		item := recoItemOf(cat, c.Price, c.Condition, c.Payer)
+		sc, ok := a.models.Reco.Score(ss, item)
 		if !ok {
 			continue
 		}
 		// いちばん効いた手がかり（説明用）
 		best, because := -1e300, ""
 		for _, s := range seeds {
-			if v, ok := a.models.Reco.Score([]ml.Seed{s.seed}, cat, usd); ok && v > best {
+			if v, ok := a.models.Reco.Score([]ml.Seed{s.seed}, item); ok && v > best {
 				best, because = v, s.title
 			}
 		}
@@ -156,4 +156,9 @@ func (a *API) rank(cands []domain.ItemSummary, seeds []seedItem) recoResponse {
 		res.Items = append(res.Items, s.recoItem)
 	}
 	return res
+}
+
+// recoItemOf はアプリの商品をおすすめのモデルの形にする（円→ドル、状態→1〜5）。
+func recoItemOf(category string, price int, cond domain.Condition, payer domain.ShippingPayer) ml.Item {
+	return ml.Item{Category: category, PriceUSD: float64(price) / ml.JPYPerUSD, Condition: ml.Condition(cond), SellerPays: payer == domain.PayerSeller}
 }

@@ -1,25 +1,39 @@
 {
  "pairs": {
-  "train": 2202754,
-  "test": 550689
+  "train": 2202715,
+  "test": 550679
  },
- "sigma_log_price": {
-  "same_category": 1.0491704148301357,
-  "different_category": 1.2900656588062682
+ "weights": {
+  "category": 0.989,
+  "price": 0.837,
+  "condition": 0.806,
+  "shipping": 0.683
+ },
+ "price_correlation": {
+  "same_category": 0.5069756489138099,
+  "different_category": 0.2943018561720628
  },
  "next_category_top1": {
-  "markov": 0.6810994953594497,
-  "popularity": 0.35186284817746494
+  "markov": 0.6811082318374225,
+  "popularity": 0.35185834215577494
  },
  "next_category_top3": {
-  "markov": 0.8323972332841223,
-  "popularity": 0.6184053068065641
+  "markov": 0.8324069012982155,
+  "popularity": 0.6184056410358848
  },
  "hit_rate_at_10_of_100": {
-  "model": 0.50105,
-  "category_only": 0.3809,
-  "price_only": 0.1962,
-  "popularity": 5e-05
+  "v2_history3": 0.58625,
+  "v2": 0.5384,
+  "v1": 0.49935,
+  "category_only": 0.3756,
+  "price_only": 0.1975
+ },
+ "mrr_of_100": {
+  "v2_history3": 0.2883859526048534,
+  "v2": 0.2627732527315338,
+  "v1": 0.23179438506532307,
+  "category_only": 0.11939756887264323,
+  "price_only": 0.08503704423911457
  },
  "hit_rate_at_10_random": 0.1
 }
