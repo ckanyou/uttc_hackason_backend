@@ -72,6 +72,9 @@ func (s *Service) AddComment(ctx context.Context, u domain.User, itemID, body st
 	if it.Status != domain.ItemOnSale {
 		return domain.Comment{}, domain.ErrConflict
 	}
+	if err := s.checkBlock(ctx, u.ID, it.SellerID); err != nil {
+		return domain.Comment{}, err
+	}
 	body, err = domain.NormalizeComment(body)
 	if err != nil {
 		return domain.Comment{}, err
@@ -118,9 +121,27 @@ func (s *Service) MarkNotificationsRead(ctx context.Context, u domain.User) erro
 // notify はお知らせを作る。自分の操作は自分に知らせない。
 // お知らせは付随する記録なので、保存に失敗しても元の操作（いいね・購入など）は取り消さない。
 func (s *Service) notify(ctx context.Context, to string, actor domain.User, n domain.Notification) {
-	if to == "" || to == actor.ID {
+	if to == "" || (actor.ID != "" && to == actor.ID) {
 		return
 	}
 	n.ID, n.UserID, n.ActorID, n.ActorNickname, n.CreatedAt = domain.NewID(), to, actor.ID, actor.Nickname, s.now()
 	_ = s.store.AddNotification(ctx, n)
+}
+
+// maxPriceDropNotices は1回の値下げで知らせる人数の上限（いいねが多い商品でも、編集の応答を遅くしない）。
+const maxPriceDropNotices = 200
+
+// notifyPriceDrop は、値下げされた商品にいいねしていた人へ知らせる（出品者本人と、出品者とブロックし合っている人は除く）。
+// お知らせは付随する記録なので、失敗しても編集は取り消さない。
+func (s *Service) notifyPriceDrop(ctx context.Context, seller domain.User, it domain.Item, prev int) {
+	ids, err := s.store.Likers(ctx, it.ID, maxPriceDropNotices)
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		if blocked, err := s.store.BlockedBetween(ctx, seller.ID, id); err != nil || blocked {
+			continue
+		}
+		s.notify(ctx, id, seller, domain.Notification{Type: domain.NotifyPriceDrop, ItemID: it.ID, ItemTitle: it.Title, Price: it.Price, PrevPrice: prev})
+	}
 }

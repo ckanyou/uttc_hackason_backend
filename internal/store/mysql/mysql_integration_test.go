@@ -643,3 +643,56 @@ func TestListItemsExcludeSeller(t *testing.T) {
 		t.Fatalf("exclude: mine=%v theirs=%v", seen[mine.ID], seen[theirs.ID])
 	}
 }
+
+func TestReportsAndBlocks(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, a, b := user(t, s), user(t, s), user(t, s)
+	it := item(t, s, seller)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	rep := func(by domain.User) (int, error) {
+		return s.AddReport(ctx, domain.Report{ID: domain.NewID(), ReporterID: by.ID, TargetType: domain.ReportItem,
+			TargetID: it.ID, Reason: domain.ReasonFraud, CreatedAt: now})
+	}
+	if n, err := rep(a); err != nil || n != 1 {
+		t.Fatalf("first report: %d %v", n, err)
+	}
+	if _, err := rep(a); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("same reporter twice: %v", err)
+	}
+	if n, err := rep(b); err != nil || n != 2 {
+		t.Fatalf("second reporter: %d %v", n, err)
+	}
+
+	for range 2 { // 2回目は何もしない
+		if err := s.SetBlock(ctx, a.ID, seller.ID, true, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pair := range [][2]string{{a.ID, seller.ID}, {seller.ID, a.ID}} {
+		if ok, err := s.BlockedBetween(ctx, pair[0], pair[1]); err != nil || !ok {
+			t.Fatalf("blocked between %v: %v %v", pair, ok, err)
+		}
+	}
+	if ok, _ := s.IsBlocking(ctx, seller.ID, a.ID); ok {
+		t.Fatal("direction")
+	}
+	if bs, err := s.ListBlocks(ctx, a.ID, 10); err != nil || len(bs) != 1 || bs[0].ID != seller.ID {
+		t.Fatalf("list blocks: %+v %v", bs, err)
+	}
+	list, err := s.ListItems(ctx, usecase.ItemFilter{ExcludeBlockedBy: a.ID, Limit: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		if x.ID == it.ID {
+			t.Fatal("blocked seller's item must be excluded")
+		}
+	}
+	if err := s.SetBlock(ctx, a.ID, seller.ID, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.BlockedBetween(ctx, a.ID, seller.ID); ok {
+		t.Fatal("unblock")
+	}
+}

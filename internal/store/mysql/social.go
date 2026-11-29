@@ -144,10 +144,12 @@ type notificationPayload struct {
 	ActorID       string `json:"actorId,omitempty"`
 	ActorNickname string `json:"actorNickname,omitempty"`
 	TransactionID string `json:"transactionId,omitempty"`
+	Price         int    `json:"price,omitempty"`
+	PrevPrice     int    `json:"prevPrice,omitempty"`
 }
 
 func (s *Store) AddNotification(ctx context.Context, n domain.Notification) error {
-	p, err := json.Marshal(notificationPayload{n.ItemID, n.ItemTitle, n.ActorID, n.ActorNickname, n.TransactionID})
+	p, err := json.Marshal(notificationPayload{n.ItemID, n.ItemTitle, n.ActorID, n.ActorNickname, n.TransactionID, n.Price, n.PrevPrice})
 	if err != nil {
 		return err
 	}
@@ -175,6 +177,7 @@ FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
 			return nil, err
 		}
 		n.ItemID, n.ItemTitle, n.ActorID, n.ActorNickname, n.TransactionID = p.ItemID, p.ItemTitle, p.ActorID, p.ActorNickname, p.TransactionID
+		n.Price, n.PrevPrice = p.Price, p.PrevPrice
 		out = append(out, n)
 	}
 	return out, rows.Err()
@@ -184,4 +187,21 @@ FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
 func (s *Store) MarkNotificationsRead(ctx context.Context, userID string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`, at, userID)
 	return err
+}
+
+func (s *Store) Likers(ctx context.Context, itemID string, limit int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id FROM likes WHERE item_id = ? ORDER BY created_at DESC LIMIT ?`, itemID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

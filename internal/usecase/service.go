@@ -206,6 +206,7 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 	if err := in.Validate(s.isOwnImage); err != nil {
 		return domain.Item{}, err
 	}
+	prev := it.Price
 	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images, it.Thumbnail, it.Shipping =
 		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail, in.Shipping
 	it.UpdatedAt = s.now().UTC()
@@ -213,6 +214,9 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 		return domain.Item{}, err
 	}
 	s.firstPage.Clear()
+	if it.Price < prev {
+		s.notifyPriceDrop(ctx, seller, it, prev)
+	}
 	return it, nil
 }
 
@@ -268,6 +272,11 @@ func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string
 	}
 	if err := in.Validate(); err != nil {
 		return domain.Transaction{}, err
+	}
+	if it, err := s.store.GetItem(ctx, itemID); err == nil {
+		if err := s.checkBlock(ctx, buyer.ID, it.SellerID); err != nil {
+			return domain.Transaction{}, err
+		}
 	}
 	now := s.now().UTC()
 	addr := in.Address

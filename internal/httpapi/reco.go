@@ -46,6 +46,7 @@ func (a *API) recommendations(w http.ResponseWriter, r *http.Request) {
 	f := usecase.ItemFilter{OnSale: true, HideSold: true, Limit: 60}
 	if signedIn {
 		f.ExcludeSellerID = u.ID
+		f.ExcludeBlockedBy = u.ID // ブロックした出品者の商品は勧めない
 	}
 	cands, err := a.svc.ListItems(ctx, f)
 	if err != nil {

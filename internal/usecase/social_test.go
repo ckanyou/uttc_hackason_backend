@@ -173,3 +173,38 @@ func TestCancelNotifiesTheOtherParty(t *testing.T) {
 		}
 	}
 }
+
+func TestPriceDropNotifiesLikers(t *testing.T) {
+	svc, seller, buyer := setup(t)
+	ctx := context.Background()
+	other, _ := svc.Register(ctx, "fb-other", domain.RegisterInput{Nickname: "第三者"})
+	blocked, _ := svc.Register(ctx, "fb-blocked", domain.RegisterInput{Nickname: "ブロック"})
+	it := newItem(t, svc, seller)
+	for _, u := range []domain.User{buyer, blocked} {
+		if _, err := svc.SetLike(ctx, u, it.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.SetBlock(ctx, seller, blocked.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(price int) {
+		t.Helper()
+		if _, err := svc.UpdateItem(ctx, seller, it.ID, domain.NewItemInput{CategoryID: catID, Title: it.Title, Price: price,
+			Condition: domain.CondGood, Images: []string{"https://img.test/a.webp"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit(1500) // 値上げでは知らせない
+	edit(900)
+	ns, _ := svc.Notifications(ctx, buyer)
+	if len(ns) != 1 || ns[0].Type != domain.NotifyPriceDrop || ns[0].Price != 900 || ns[0].PrevPrice != 1500 || ns[0].ItemID != it.ID {
+		t.Fatalf("buyer: %+v", ns)
+	}
+	if ns, _ := svc.Notifications(ctx, other); len(ns) != 0 {
+		t.Fatalf("not liked: %+v", ns)
+	}
+	if ns, _ := svc.Notifications(ctx, blocked); len(ns) != 0 {
+		t.Fatalf("blocked must not be notified: %+v", ns)
+	}
+}

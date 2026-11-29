@@ -55,6 +55,22 @@ jobs:
       - name: Down migration works
         run: for f in $(ls db/migrations/*.down.sql | sort -r); do echo "$f"; mysql -h 127.0.0.1 -uroot -proot uttc < "$f"; done
 
+  scripts:
+    # 運用スクリプト（小さい画像の作り直し）のテストと、依存の既知の脆弱性
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: scripts/thumbnails
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --test backfill.test.mjs
+      - run: npm audit --omit=dev --audit-level=high
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10 # 暴走して無料枠の Actions 時間を使い切らないように
