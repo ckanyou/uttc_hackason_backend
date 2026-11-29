@@ -53,3 +53,19 @@ test("時間切れが続くモデルは、次のモデルに切り替えて作�
     globalThis.fetch = real;
   }
 });
+
+test("画像の検査: 単色・横長・小さすぎを見つけ、似た画像は距離が小さい", async () => {
+  const { inspect, fingerprint, difference } = await import("./check.mjs");
+  const noise = (w, h, seed = 30) => sharp({ create: { width: w, height: h, channels: 3, noise: { type: "gaussian", mean: 128, sigma: seed } } }).png().toBuffer();
+  assert.deepEqual((await inspect(await noise(1024, 1024))).problems, []);
+  const flat = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#fff" } }).png().toBuffer();
+  assert.match((await inspect(flat)).problems.join(), /単色/);
+  assert.match((await inspect(await noise(1024, 600))).problems.join(), /正方形ではない/);
+  assert.match((await inspect(await noise(300, 300))).problems.join(), /小さすぎる/);
+  // 同じ構図でも色が違えば別、明るさが少し違うだけなら同じ
+  const bg = (c) => sharp({ create: { width: 512, height: 512, channels: 3, background: c } })
+    .composite([{ input: { create: { width: 200, height: 200, channels: 3, background: "#333" } }, top: 156, left: 156 }]).png().toBuffer();
+  const a = await bg("#f5f5f5"), b = await sharp(a).modulate({ brightness: 1.01 }).png().toBuffer(), c = await bg("#c08040");
+  assert.ok(difference(await fingerprint(a), await fingerprint(b)) < 4);
+  assert.ok(difference(await fingerprint(a), await fingerprint(c)) > 4);
+});
