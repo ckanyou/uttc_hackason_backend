@@ -2,12 +2,13 @@
 //
 //   node images.mjs            … 確認だけ（生成する枚数と、かかる費用の目安を出す。何もしない）
 //   node images.mjs --apply    … 生成してアップロードする。結果は out/urls.json に書く
+//   node images.mjs --apply --redo e2,x6 … 指定した商品だけ画像を作り直す（古い画像と URL を捨てる）
 //
 // 生成した画像は out/<key>.png に残すので、2回目以降は生成しない（お金がかからない）。
 // 気に入らない画像は out/<key>.png を消して --apply をやり直せば、その商品だけ作り直す。
 // 環境変数: IMAGE_BUCKET（例 xxx.firebasestorage.app）, GOOGLE_CLOUD_PROJECT（省略時は gcloud の設定）,
 //           IMAGE_MODEL（省略時は MODELS を上から試し、使えた最初のモデルを使う）
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { execSync } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -103,12 +104,23 @@ export async function generate(auth, project, prompt) {
 }
 
 async function main() {
-  const { values: args } = parseArgs({ options: { apply: { type: "boolean", default: false } } });
+  const { values: args } = parseArgs({ options: { apply: { type: "boolean", default: false }, redo: { type: "string", default: "" } } });
   mkdirSync(OUT, { recursive: true });
   const urlsPath = OUT + "urls.json";
   const urls = existsSync(urlsPath) ? JSON.parse(readFileSync(urlsPath, "utf8")) : {};
-  const toGenerate = items.filter((it) => !existsSync(OUT + it.key + ".png"));
-  const toUpload = items.filter((it) => !urls[it.key]);
+  const redo = args.redo.split(",").map((k) => k.trim()).filter(Boolean);
+  const unknown = redo.filter((k) => !items.some((it) => it.key === k));
+  if (unknown.length) throw new Error(`知らない商品: ${unknown.join(", ")}`);
+  if (redo.length && args.apply) {
+    for (const k of redo) {
+      if (existsSync(OUT + k + ".png")) renameSync(OUT + k + ".png", OUT + k + ".old.png"); // 前の画像は .old.png に残す
+      delete urls[k];
+    }
+    writeFileSync(urlsPath, JSON.stringify(urls, null, 1));
+    console.log(`作り直す商品: ${redo.join(", ")}（前の画像は out/<key>.old.png に残しました）`);
+  }
+  const toGenerate = items.filter((it) => redo.includes(it.key) || !existsSync(OUT + it.key + ".png"));
+  const toUpload = items.filter((it) => redo.includes(it.key) || !urls[it.key]);
   console.log(`画像を生成する商品: ${toGenerate.length} 件（費用の目安 最大 $${(toGenerate.length * USD_PER_IMAGE).toFixed(2)}、約 ${Math.round(toGenerate.length * USD_PER_IMAGE * 150)} 円）`);
   console.log(`Storage に上げる商品: ${toUpload.length} 件 / 全 ${items.length} 件`);
   if (!args.apply) {
