@@ -32,7 +32,7 @@ export const users = [
   { key: "otoku", nickname: "おトク商店", bio: "新品を格安で出品中！即購入OK。" },
 ];
 
-const P = (s) => `${s}, product photo for a second-hand marketplace listing, shot with a smartphone, soft natural window light, plain light background, centered, no text, no logo, no people`;
+const P = (s) => `${s}, product photo for a second-hand marketplace listing, shot with a smartphone, soft natural window light, plain light background, centered, no text, no logo, no brand names, no famous product designs, no people`;
 
 export const items = [
   // ---- ファッション ----
@@ -55,7 +55,7 @@ export const items = [
     prompt: P("a black mirrorless camera with a zoom lens attached, battery and charger beside it, on a wooden desk") },
   { key: "e2", seller: "takumi", category: "electronics", ageH: 8, title: "ワイヤレスイヤホン ノイズキャンセリング", price: 6500, condition: "like_new", payer: "seller", method: "anonymous",
     description: "ノイズキャンセリング付きのワイヤレスイヤホンです。3か月使用しました。\n\nバッテリーの持ちは購入時と変わりません。イヤーピースは新品に交換済みです。\n付属品: 充電ケース、USB-C ケーブル、イヤーピース（S/M/L）",
-    prompt: P("white true wireless earbuds next to an open charging case on a white desk") },
+    prompt: P("a pair of round black wireless earbuds without stems next to an open round black pebble-shaped charging case, unbranded, on a white desk") },
   { key: "e3", seller: "takumi", category: "electronics", ageH: 30, title: "モバイルバッテリー 10000mAh", price: 1800, condition: "good", payer: "seller", method: "post",
     description: "10000mAh のモバイルバッテリーです。USB-C で入出力できます。\n\nスマホを約2回充電できます。本体に小傷があります。",
     prompt: P("a slim black power bank with a USB-C cable on a desk") },
@@ -64,7 +64,7 @@ export const items = [
     prompt: P("a white electric kettle on a kitchen counter") },
   { key: "e5", seller: "otoku", category: "electronics", ageH: 2, title: "スマートウォッチ 最新モデル 新品未開封", price: 300, condition: "new", payer: "seller", method: "post",
     description: "最新モデルのスマートウォッチ、新品未開封です！\n\n在庫限りの特価です。即購入OK。\n詳しいことはメッセージでお問い合わせください。",
-    prompt: P("a black smartwatch with a blank dark screen, still in a plain white box") },
+    prompt: P("a smartwatch with a round black face and a silver rim and a black silicone strap, screen off, still in a plain white box, unbranded") },
 
   // ---- 本・雑誌・漫画 ----
   { key: "b1", seller: "yui", category: "books", ageH: 5, title: "線形代数の教科書（大学1年向け）", price: 1200, condition: "good", payer: "seller", method: "post",
@@ -83,7 +83,7 @@ export const items = [
   // ---- おもちゃ・ホビー・グッズ ----
   { key: "t1", seller: "sota", category: "toys", ageH: 12, title: "ロボットのプラモデル 未組立", price: 2800, condition: "new", payer: "seller", method: "courier",
     description: "ロボットのプラモデル、未組立です。中袋も未開封です。\n\n箱に少し潰れがあります。",
-    prompt: P("an unopened plastic model kit box with plastic runners visible, generic robot toy, no logo") },
+    prompt: P("an opened cardboard box with sealed bags of grey plastic model parts on runners, the box lid shows a simple boxy yellow-and-white construction-robot toy drawn as a cute cartoon, unbranded") },
   { key: "t2", seller: "sota", category: "toys", ageH: 45, title: "ボードゲーム 2〜4人用", price: 2500, condition: "good", payer: "seller", method: "courier",
     description: "2〜4人で遊べるボードゲームです。数回遊びました。\n\nコマ・カードの欠品はありません（数えて確認済み）。説明書付き。",
     prompt: P("a board game with colorful wooden pieces and cards laid out on a table") },
@@ -139,7 +139,7 @@ export const items = [
     prompt: P("a rolled purple yoga mat with a strap on a wooden floor") },
   { key: "s4", seller: "kenta", category: "sports", ageH: 180, title: "テニスラケット 2本セット", price: 3500, condition: "fair", payer: "seller", method: "courier",
     description: "テニスラケット2本セットです。グリップは巻き直してあります。\n\nフレームに擦り傷があります。ガットは張ってあります。",
-    prompt: P("two tennis rackets crossed on a light background") },
+    prompt: P("two plain unbranded tennis rackets with solid dark grey frames and plain white strings with no stencil, crossed on a light background") },
 
   // ---- コスメ・香水・美容 ----
   { key: "c1", seller: "haruka", category: "beauty", ageH: 15, title: "アイシャドウパレット 9色", price: 1900, condition: "like_new", payer: "seller", method: "anonymous",
@@ -163,7 +163,7 @@ export const items = [
   // ---- その他 ----
   { key: "o1", seller: "yui", category: "other", ageH: 18, title: "万年筆と替えインク", price: 2200, condition: "like_new", payer: "seller", method: "post",
     description: "細字の万年筆と替えインク（青・黒）のセットです。数回使って洗浄してあります。",
-    prompt: P("a fountain pen with ink cartridges on a notebook") },
+    prompt: P("an unbranded plain navy fountain pen and a few loose blue ink cartridges without packaging, on a blank notebook page") },
   { key: "o2", seller: "koji", category: "other", ageH: 65, title: "観葉植物 パキラ 中サイズ", price: 1500, condition: "good", payer: "buyer", method: "courier",
     description: "パキラの鉢植えです。高さ約50cm。元気に育っています。\n\n生き物なので、到着後はすぐに箱から出してください。送料は着払いでお願いします。",
     prompt: P("a potted money tree plant about 50 cm tall in a bright room") },
@@ -177,7 +177,7 @@ export const items = [
     prompt: P("a light blue denim jacket on a hanger") },
   { key: "x3", seller: "yui", category: "books", ageH: 330, title: "英単語帳 大学受験用", price: 600, condition: "fair", payer: "seller", method: "post",
     description: "大学受験用の英単語帳です。マーカーの書き込みがあります。",
-    prompt: P("a worn English vocabulary study book with sticky notes") },
+    prompt: P("a worn thick study book with a plain solid green cover and colorful sticky notes on the page edges, cover has no title") },
   { key: "x4", seller: "kenta", category: "sports", ageH: 360, title: "ランニングシューズ 27cm", price: 3800, condition: "good", payer: "seller", method: "courier",
     description: "ランニングシューズです。100km ほど走りました。",
     prompt: P("a pair of running shoes on a light floor") },
@@ -186,7 +186,7 @@ export const items = [
     prompt: P("a handmade resin hair clip with pressed flowers inside") },
   { key: "x6", seller: "sota", category: "games", ageH: 150, title: "ゲームソフト アクションRPG", price: 3000, condition: "good", payer: "seller", method: "anonymous",
     description: "アクションRPG のゲームソフトです。動作確認済み。",
-    prompt: P("a generic video game case with a blank cover on a table") },
+    prompt: P("a plain dark blue plastic game disc case lying flat on a table, cover is an abstract painted fantasy landscape, completely unbranded, no platform logo, no lettering") },
   { key: "x7", seller: "misaki", category: "kids", ageH: 210, title: "抱っこ紐 新生児から", price: 4500, condition: "good", payer: "seller", method: "courier",
     description: "新生児から使える抱っこ紐です。洗濯済みです。",
     prompt: P("a baby carrier laid flat on a sofa") },
