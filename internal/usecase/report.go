@@ -65,6 +65,10 @@ func (s *Service) SetBlock(ctx context.Context, u domain.User, targetID string, 
 	if err := s.store.SetBlock(ctx, u.ID, targetID, on, s.now().UTC()); err != nil {
 		return false, err
 	}
+	if on { // ブロックしたら、お互いのフォローも外す（ブロックした相手の出品のお知らせが届かないように）
+		_ = s.store.SetFollow(ctx, u.ID, targetID, false, s.now().UTC())
+		_ = s.store.SetFollow(ctx, targetID, u.ID, false, s.now().UTC())
+	}
 	return on, nil
 }
 

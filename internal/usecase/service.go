@@ -97,7 +97,11 @@ func (s *Service) Profile(ctx context.Context, id string) (domain.Profile, error
 	if err != nil {
 		return domain.Profile{}, err
 	}
-	return domain.Profile{User: u, Comments: comments, Sold: sold, OnSale: onSale}, nil
+	followers, following, err := s.store.FollowCounts(ctx, id)
+	if err != nil {
+		return domain.Profile{}, err
+	}
+	return domain.Profile{User: u, Comments: comments, Sold: sold, OnSale: onSale, Followers: followers, Following: following}, nil
 }
 
 func (s *Service) UpdateProfile(ctx context.Context, u domain.User, in domain.ProfileInput) (domain.User, error) {
@@ -194,6 +198,7 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 		return domain.Item{}, err
 	}
 	s.firstPage.Clear()
+	s.notifyFollowers(ctx, seller, it)
 	return it, nil
 }
 

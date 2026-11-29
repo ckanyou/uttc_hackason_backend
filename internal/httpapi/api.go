@@ -94,6 +94,12 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("PUT /api/v1/users/{id}/block", write(a.putBlock))
 	mux.Handle("DELETE /api/v1/users/{id}/block", write(a.deleteBlock))
 
+	// フォロー
+	mux.HandleFunc("GET /api/v1/users/me/following", a.myFollowing)
+	mux.HandleFunc("GET /api/v1/users/{id}/follow", a.getFollow)
+	mux.Handle("PUT /api/v1/users/{id}/follow", write(a.putFollow))
+	mux.Handle("DELETE /api/v1/users/{id}/follow", write(a.deleteFollow))
+
 	// 速さの計測（送るのはログイン不要。集計は誰でも見られる）
 	mux.HandleFunc("POST /api/v1/perf", a.recordPerf)
 	mux.HandleFunc("GET /api/v1/perf/summary", a.perfSummary)

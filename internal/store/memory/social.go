@@ -146,7 +146,7 @@ func (s *Store) MarkNotificationsRead(_ context.Context, userID string, _ time.T
 	return nil
 }
 
-func (s *Store) Likers(_ context.Context, itemID string, limit int) ([]string, error) {
+func (s *Store) Likers(_ context.Context, itemID, sellerID string, limit int) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	type liker struct {
@@ -155,7 +155,9 @@ func (s *Store) Likers(_ context.Context, itemID string, limit int) ([]string, e
 	}
 	var ls []liker
 	for k, at := range s.likes {
-		if k[1] == itemID {
+		_, b1 := s.blocks[[2]string{sellerID, k[0]}]
+		_, b2 := s.blocks[[2]string{k[0], sellerID}]
+		if k[1] == itemID && k[0] != sellerID && !b1 && !b2 {
 			ls = append(ls, liker{k[0], at})
 		}
 	}
@@ -165,4 +167,13 @@ func (s *Store) Likers(_ context.Context, itemID string, limit int) ([]string, e
 		out = append(out, l.id)
 	}
 	return out, nil
+}
+
+func (s *Store) AddNotifications(_ context.Context, ns []domain.Notification) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range ns {
+		s.notifs[n.UserID] = append(s.notifs[n.UserID], n)
+	}
+	return nil
 }

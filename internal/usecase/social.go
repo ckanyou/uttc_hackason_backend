@@ -134,14 +134,15 @@ const maxPriceDropNotices = 200
 // notifyPriceDrop は、値下げされた商品にいいねしていた人へ知らせる（出品者本人と、出品者とブロックし合っている人は除く）。
 // お知らせは付随する記録なので、失敗しても編集は取り消さない。
 func (s *Service) notifyPriceDrop(ctx context.Context, seller domain.User, it domain.Item, prev int) {
-	ids, err := s.store.Likers(ctx, it.ID, maxPriceDropNotices)
-	if err != nil {
+	ids, err := s.store.Likers(ctx, it.ID, seller.ID, maxPriceDropNotices)
+	if err != nil || len(ids) == 0 {
 		return
 	}
+	ns := make([]domain.Notification, 0, len(ids))
+	now := s.now()
 	for _, id := range ids {
-		if blocked, err := s.store.BlockedBetween(ctx, seller.ID, id); err != nil || blocked {
-			continue
-		}
-		s.notify(ctx, id, seller, domain.Notification{Type: domain.NotifyPriceDrop, ItemID: it.ID, ItemTitle: it.Title, Price: it.Price, PrevPrice: prev})
+		ns = append(ns, domain.Notification{ID: domain.NewID(), UserID: id, Type: domain.NotifyPriceDrop, ItemID: it.ID, ItemTitle: it.Title,
+			Price: it.Price, PrevPrice: prev, ActorID: seller.ID, ActorNickname: seller.Nickname, CreatedAt: now})
 	}
+	_ = s.store.AddNotifications(ctx, ns)
 }

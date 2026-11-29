@@ -696,3 +696,45 @@ func TestReportsAndBlocks(t *testing.T) {
 		t.Fatal("unblock")
 	}
 }
+
+func TestFollowsAndBatchNotifications(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	a, b, c := user(t, s), user(t, s), user(t, s)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for range 2 {
+		if err := s.SetFollow(ctx, b.ID, a.ID, true, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetFollow(ctx, c.ID, a.ID, true, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	item(t, s, a)
+	if ids, err := s.Followers(ctx, a.ID, 10); err != nil || len(ids) != 2 || ids[0] != c.ID {
+		t.Fatalf("followers (newest first): %v %v", ids, err)
+	}
+	if fs, err := s.ListFollowing(ctx, b.ID, 10); err != nil || len(fs) != 1 || fs[0].ID != a.ID || fs[0].OnSale != 1 {
+		t.Fatalf("following: %+v %v", fs, err)
+	}
+	if fr, fg, err := s.FollowCounts(ctx, a.ID); err != nil || fr != 2 || fg != 0 {
+		t.Fatalf("counts: %d %d %v", fr, fg, err)
+	}
+	ns := []domain.Notification{
+		{ID: domain.NewID(), UserID: b.ID, Type: domain.NotifyNewItem, ItemID: domain.NewID(), ItemTitle: "本", Price: 1200, CreatedAt: now},
+		{ID: domain.NewID(), UserID: c.ID, Type: domain.NotifyNewItem, ItemID: domain.NewID(), ItemTitle: "本", Price: 1200, CreatedAt: now},
+	}
+	if err := s.AddNotifications(ctx, ns); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListNotifications(ctx, c.ID, 10)
+	if err != nil || len(got) != 1 || got[0].Price != 1200 || got[0].Type != domain.NotifyNewItem {
+		t.Fatalf("batch notification: %+v %v", got, err)
+	}
+	if err := s.SetFollow(ctx, b.ID, a.ID, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.IsFollowing(ctx, b.ID, a.ID); ok {
+		t.Fatal("unfollow")
+	}
+}

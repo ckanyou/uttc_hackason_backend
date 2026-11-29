@@ -48,6 +48,7 @@ const (
 	NotifyReceived  NotificationType = "received"   // 売った商品を購入者が受け取った（取引完了）
 	NotifyHidden    NotificationType = "hidden"     // 自分の出品が、複数の人からの通報で非公開になった
 	NotifyPriceDrop NotificationType = "price_drop" // いいねした商品が値下げされた
+	NotifyNewItem   NotificationType = "new_item"   // フォローしている人が出品した
 )
 
 // Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。

@@ -77,3 +77,56 @@ func (a *API) myBlocks(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"users": bs}, private)
 }
+
+// ---- フォロー ----
+
+type followState struct {
+	Following bool `json:"following"`
+}
+
+// GET /api/v1/users/{id}/follow
+func (a *API) getFollow(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	f, err := a.svc.IsFollowing(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, followState{Following: f}, private)
+}
+
+func (a *API) putFollow(w http.ResponseWriter, r *http.Request)    { a.setFollow(w, r, true) }
+func (a *API) deleteFollow(w http.ResponseWriter, r *http.Request) { a.setFollow(w, r, false) }
+
+func (a *API) setFollow(w http.ResponseWriter, r *http.Request, on bool) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	f, err := a.svc.SetFollow(r.Context(), u, r.PathValue("id"), on)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, followState{Following: f}, private)
+}
+
+// GET /api/v1/users/me/following
+func (a *API) myFollowing(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	fs, err := a.svc.Following(r.Context(), u)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"users": fs}, private)
+}

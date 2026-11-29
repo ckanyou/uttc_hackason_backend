@@ -42,6 +42,9 @@ type Profile struct {
 	Comments int `json:"comments"` // 受け取った取引コメントの数
 	Sold     int `json:"sold"`     // 出品者として取引を完了した数
 	OnSale   int `json:"onSale"`   // いま出品中の数
+	// Followers・Following はフォローされている人数・フォローしている人数
+	Followers int `json:"followers"`
+	Following int `json:"following"`
 }
 
 // ReceivedReview は受け取った取引コメント1件（プロフィールに並べる。誰でも読める）。
