@@ -62,7 +62,7 @@ func (s *Store) IsLiked(ctx context.Context, userID, itemID string) (bool, error
 }
 
 func (s *Store) LikedItems(ctx context.Context, userID string, limit int) ([]domain.ItemSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition, i.shipping_payer
 FROM likes l
 JOIN items i ON i.id = l.item_id AND i.status IN ('on_sale', 'trading', 'sold')
 LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
@@ -77,7 +77,7 @@ LIMIT ?`, userID, limit)
 	out := []domain.ItemSummary{}
 	for rows.Next() {
 		var it domain.ItemSummary
-		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID); err != nil {
+		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID, &it.Condition, &it.Payer); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
