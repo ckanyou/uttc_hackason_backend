@@ -48,7 +48,7 @@ async function callModel(auth, project, model, prompt) {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1" } },
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(180_000),
   });
 }
 
@@ -59,9 +59,34 @@ export function imageFromResponse(body) {
   return Buffer.from(part.inlineData.data, "base64");
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 混んでいる・時間切れ・一時的なエラーはやり直す（2秒→8秒→20秒あけて、最大4回）
+const RETRY_WAIT = [2_000, 8_000, 20_000];
+const retryable = (status) => status === 429 || status >= 500;
+
+async function generateWith(auth, project, model, prompt) {
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    try {
+      res = await callModel(auth, project, model, prompt);
+    } catch (e) {
+      // 時間切れ・接続切れ
+      if (attempt < RETRY_WAIT.length) {
+        console.log(`  … ${e.message}。${RETRY_WAIT[attempt] / 1000}秒後にやり直します`);
+        await sleep(RETRY_WAIT[attempt]);
+        continue;
+      }
+      throw e;
+    }
+    if (res.ok || !retryable(res.status) || attempt >= RETRY_WAIT.length) return res;
+    console.log(`  … HTTP ${res.status}。${RETRY_WAIT[attempt] / 1000}秒後にやり直します`);
+    await sleep(RETRY_WAIT[attempt]);
+  }
+}
+
 async function generate(auth, project, prompt) {
   for (const model of usable ? [usable] : MODELS) {
-    const res = await callModel(auth, project, model, prompt);
+    const res = await generateWith(auth, project, model, prompt);
     if (res.status === 404 && !usable) {
       console.log(`  ${model} はこのプロジェクトで使えません。次のモデルを試します`);
       continue;
@@ -94,8 +119,8 @@ async function main() {
   const bucket = new Storage().bucket(bucketName);
   let made = 0, failed = 0;
   for (const it of items) {
-    if (failed >= 3 && made === 0) {
-      console.log("最初の3件が続けて失敗したので止めます（上のエラーを確認してください）");
+    if (failed >= 3 && failed > made) {
+      console.log("失敗が続いているので止めます（上のエラーを確認してください。もう一度流すと、できた分の続きから再開します）");
       break;
     }
     try {
