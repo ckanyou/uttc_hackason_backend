@@ -86,7 +86,10 @@ async function main() {
       for (const kind of ["main", "thumb"]) {
         const url = urls[it.key]?.[kind];
         if (!url) { ng.push(`${it.key}/${kind}: URL なし`); continue; }
-        const res = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch((e) => ({ ok: false, status: e.message }));
+        // Cloud Shell からの通信はときどき詰まるので、60秒待って1回だけやり直す
+        const get = () => fetch(url, { signal: AbortSignal.timeout(60_000) }).catch((e) => ({ ok: false, status: e.message }));
+        let res = await get();
+        if (!res.ok) res = await get();
         const type = res.headers?.get("content-type");
         if (res.ok && type === "image/webp") ok++;
         else ng.push(`${it.key}/${kind}: ${res.status} ${type ?? ""}`);
