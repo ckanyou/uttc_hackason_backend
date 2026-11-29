@@ -89,3 +89,12 @@ type BlockedUser struct {
 	AvatarURL string    `json:"avatarUrl,omitempty"`
 	BlockedAt time.Time `json:"blockedAt"`
 }
+
+// FollowedUser はフォローしている相手（「フォロー中」のページ用）。
+type FollowedUser struct {
+	ID         string    `json:"id"`
+	Nickname   string    `json:"nickname"`
+	AvatarURL  string    `json:"avatarUrl,omitempty"`
+	OnSale     int       `json:"onSale"` // いま出品中の数
+	FollowedAt time.Time `json:"followedAt"`
+}

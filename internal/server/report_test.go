@@ -53,3 +53,32 @@ func TestReportAndBlockAPI(t *testing.T) {
 		t.Fatalf("purchase after unblock: %d %s", resp.StatusCode, b)
 	}
 }
+
+func TestFollowAPI(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	_, b := do(t, srv, "GET", "/api/v1/users/me", "dev:seller", nil, nil)
+	var seller struct{ ID string }
+	_ = json.Unmarshal(b, &seller)
+	path := "/api/v1/users/" + seller.ID + "/follow"
+	if resp, _ := do(t, srv, "PUT", path, "", nil, nil); resp.StatusCode != 401 {
+		t.Fatalf("未ログイン: %d", resp.StatusCode)
+	}
+	if resp, b := do(t, srv, "PUT", path, "dev:buyer", nil, nil); resp.StatusCode != 200 || !strings.Contains(string(b), `"following":true`) {
+		t.Fatalf("follow: %d %s", resp.StatusCode, b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/"+seller.ID, "", nil, nil); !strings.Contains(string(b), `"followers":1`) {
+		t.Fatalf("profile count: %s", b)
+	}
+	createItem(t, srv, "dev:seller")
+	if _, b := do(t, srv, "GET", "/api/v1/notifications", "dev:buyer", nil, nil); !strings.Contains(string(b), `"type":"new_item"`) {
+		t.Fatalf("new item notice: %s", b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/users/me/following", "dev:buyer", nil, nil); !strings.Contains(string(b), seller.ID) || !strings.Contains(string(b), `"onSale":1`) {
+		t.Fatalf("following list: %s", b)
+	}
+	if resp, b := do(t, srv, "DELETE", path, "dev:buyer", nil, nil); resp.StatusCode != 200 || !strings.Contains(string(b), `"following":false`) {
+		t.Fatalf("unfollow: %d %s", resp.StatusCode, b)
+	}
+}

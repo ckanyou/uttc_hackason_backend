@@ -91,7 +91,8 @@ type Store interface {
 	SetLike(ctx context.Context, userID, itemID string, on bool, at time.Time) (count int, changed bool, err error)
 	IsLiked(ctx context.Context, userID, itemID string) (bool, error)
 	// Likers はその商品にいいねした人の ID を、新しい順に最大 limit 人返す（値下げのお知らせ用）。
-	Likers(ctx context.Context, itemID string, limit int) ([]string, error)
+	// 出品者 sellerID とブロックし合っている人は除く。
+	Likers(ctx context.Context, itemID, sellerID string, limit int) ([]string, error)
 	// LikedItems はいいねした商品を、いいねした新しい順に返す（取り下げられた商品は除く）。
 	LikedItems(ctx context.Context, userID string, limit int) ([]domain.ItemSummary, error)
 
@@ -105,6 +106,8 @@ type Store interface {
 	// ListNotifications は新しい順に返す。
 	ListNotifications(ctx context.Context, userID string, limit int) ([]domain.Notification, error)
 	MarkNotificationsRead(ctx context.Context, userID string, at time.Time) error
+	// AddNotifications は複数のお知らせを1回で保存する（フォロワー全員への出品のお知らせなど）。
+	AddNotifications(ctx context.Context, ns []domain.Notification) error
 
 	// AddReport は通報を保存し、その対象を通報した人の数（今回を含む）を返す。同じ人の2回目は domain.ErrConflict。
 	AddReport(ctx context.Context, r domain.Report) (reporters int, err error)
@@ -116,4 +119,14 @@ type Store interface {
 	IsBlocking(ctx context.Context, blockerID, blockedID string) (bool, error)
 	// ListBlocks はブロックした相手を、新しい順に返す。
 	ListBlocks(ctx context.Context, blockerID string, limit int) ([]domain.BlockedUser, error)
+
+	// SetFollow は follower が followee をフォローする（on）/やめる。同じ操作の2回目は何もしない。
+	SetFollow(ctx context.Context, followerID, followeeID string, on bool, at time.Time) error
+	IsFollowing(ctx context.Context, followerID, followeeID string) (bool, error)
+	// ListFollowing はフォローしている相手を、新しい順に返す。
+	ListFollowing(ctx context.Context, followerID string, limit int) ([]domain.FollowedUser, error)
+	// Followers はその人をフォローしている人の ID を、新しい順に最大 limit 人返す。
+	Followers(ctx context.Context, followeeID string, limit int) ([]string, error)
+	// FollowCounts はフォローされている人数とフォローしている人数。
+	FollowCounts(ctx context.Context, userID string) (followers, following int, err error)
 }

@@ -30,6 +30,7 @@ type Store struct {
 	notifs     map[string][]domain.Notification // ユーザー ID → 古い順
 	reports    map[string]domain.Report         // ID → 通報
 	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
+	follows    map[[2]string]time.Time          // {follower, followee} → フォローした時刻
 }
 
 func New(categories []domain.Category) *Store {
@@ -40,7 +41,7 @@ func New(categories []domain.Category) *Store {
 		convs: map[string]domain.Conversation{}, convByKey: map[string]string{}, messages: map[string][]domain.Message{},
 		reviews: map[string][]domain.Review{},
 		likes:   map[[2]string]time.Time{}, comments: map[string]domain.Comment{}, notifs: map[string][]domain.Notification{},
-		reports: map[string]domain.Report{}, blocks: map[[2]string]time.Time{},
+		reports: map[string]domain.Report{}, blocks: map[[2]string]time.Time{}, follows: map[[2]string]time.Time{},
 	}
 }
 

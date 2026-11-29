@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
@@ -189,8 +190,11 @@ func (s *Store) MarkNotificationsRead(ctx context.Context, userID string, at tim
 	return err
 }
 
-func (s *Store) Likers(ctx context.Context, itemID string, limit int) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id FROM likes WHERE item_id = ? ORDER BY created_at DESC LIMIT ?`, itemID, limit)
+func (s *Store) Likers(ctx context.Context, itemID, sellerID string, limit int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT l.user_id FROM likes l
+WHERE l.item_id = ? AND l.user_id <> ?
+  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = l.user_id) OR (b.blocker_id = l.user_id AND b.blocked_id = ?))
+ORDER BY l.created_at DESC LIMIT ?`, itemID, sellerID, sellerID, sellerID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -204,4 +208,27 @@ func (s *Store) Likers(ctx context.Context, itemID string, limit int) ([]string,
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// AddNotifications は複数のお知らせを1回の INSERT で保存する（往復を1回にして、出品・編集の応答を遅くしない）。
+func (s *Store) AddNotifications(ctx context.Context, ns []domain.Notification) error {
+	if len(ns) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("INSERT INTO notifications (id, user_id, type, payload, created_at) VALUES ")
+	args := make([]any, 0, len(ns)*5)
+	for i, n := range ns {
+		p, err := json.Marshal(notificationPayload{n.ItemID, n.ItemTitle, n.ActorID, n.ActorNickname, n.TransactionID, n.Price, n.PrevPrice})
+		if err != nil {
+			return err
+		}
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("(?, ?, ?, ?, ?)")
+		args = append(args, n.ID, n.UserID, n.Type, p, n.CreatedAt)
+	}
+	_, err := s.db.ExecContext(ctx, b.String(), args...)
+	return err
 }
