@@ -70,6 +70,9 @@ jobs:
       - run: npm ci
       - run: node --test backfill.test.mjs
       - run: npm audit --omit=dev --audit-level=high
+      # デモデータ（scripts/demo）: データの矛盾の検査と画像の変換
+      - run: npm ci && node --test demo.test.mjs && npm audit --omit=dev --audit-level=high
+        working-directory: scripts/demo
 
   lint:
     runs-on: ubuntu-latest
