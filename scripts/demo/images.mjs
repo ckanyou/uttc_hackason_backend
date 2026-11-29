@@ -36,6 +36,7 @@ export async function toListingImages(png) {
   return { main, thumb };
 }
 
+const TIMEOUT_MS = 90_000; // 1回の待ち時間の上限（応答の本文を読み終えるまで）
 let usable = null; // 使えたモデル（2枚目からはこれだけを使う）
 
 async function callModel(auth, project, model, prompt) {
@@ -48,7 +49,7 @@ async function callModel(auth, project, model, prompt) {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1" } },
     }),
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 
@@ -60,43 +61,45 @@ export function imageFromResponse(body) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// 混んでいる・時間切れ・一時的なエラーはやり直す（2秒→8秒→20秒あけて、最大4回）
-const RETRY_WAIT = [2_000, 8_000, 20_000];
+// 混雑・時間切れ・一時的なエラーは、同じモデルでもう1回だけやり直す
+const RETRY_WAIT = [5_000];
 const retryable = (status) => status === 429 || status >= 500;
 
+/** 1つのモデルで1枚作る。本文を読み終えるまでを時間切れの対象にする。 */
 async function generateWith(auth, project, model, prompt) {
   for (let attempt = 0; ; attempt++) {
-    let res;
+    const again = async (why) => {
+      console.log(`  … ${model}: ${why}。${RETRY_WAIT[attempt] / 1000}秒後にやり直します`);
+      await sleep(RETRY_WAIT[attempt]);
+    };
     try {
-      res = await callModel(auth, project, model, prompt);
+      const res = await callModel(auth, project, model, prompt);
+      if (res.ok) return { ok: true, image: imageFromResponse(await res.json()) };
+      const text = (await res.text()).slice(0, 300);
+      if (retryable(res.status) && attempt < RETRY_WAIT.length) { await again(`HTTP ${res.status}`); continue; }
+      return { ok: false, status: res.status, error: `HTTP ${res.status}: ${text}` };
     } catch (e) {
-      // 時間切れ・接続切れ
-      if (attempt < RETRY_WAIT.length) {
-        console.log(`  … ${e.message}。${RETRY_WAIT[attempt] / 1000}秒後にやり直します`);
-        await sleep(RETRY_WAIT[attempt]);
-        continue;
-      }
-      throw e;
+      if (attempt < RETRY_WAIT.length) { await again(e.message); continue; }
+      return { ok: false, status: 0, error: e.message };
     }
-    if (res.ok || !retryable(res.status) || attempt >= RETRY_WAIT.length) return res;
-    console.log(`  … HTTP ${res.status}。${RETRY_WAIT[attempt] / 1000}秒後にやり直します`);
-    await sleep(RETRY_WAIT[attempt]);
   }
 }
 
-async function generate(auth, project, prompt) {
-  for (const model of usable ? [usable] : MODELS) {
-    const res = await generateWith(auth, project, model, prompt);
-    if (res.status === 404 && !usable) {
-      console.log(`  ${model} はこのプロジェクトで使えません。次のモデルを試します`);
-      continue;
+/** 使えたモデルを先に、だめなら残りのモデルで作る。 */
+export async function generate(auth, project, prompt) {
+  const order = usable ? [usable, ...MODELS.filter((m) => m !== usable)] : MODELS;
+  const errors = [];
+  for (const model of order) {
+    const r = await generateWith(auth, project, model, prompt);
+    if (r.ok) {
+      if (usable !== model) console.log(`  使うモデル: ${model}`);
+      usable = model;
+      return r.image;
     }
-    if (!res.ok) throw new Error(`${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    if (!usable) console.log(`  使うモデル: ${model}`);
-    usable = model;
-    return imageFromResponse(await res.json());
+    console.log(`  ${model} では作れませんでした（${r.error.slice(0, 120)}）。次のモデルを試します`);
+    errors.push(`${model}: ${r.error.slice(0, 120)}`);
   }
-  throw new Error(`使えるモデルがありません（${MODELS.join(", ")}）。IMAGE_MODEL で指定してください`);
+  throw new Error(`どのモデルでも作れませんでした（${errors.join(" / ")}）`);
 }
 
 async function main() {

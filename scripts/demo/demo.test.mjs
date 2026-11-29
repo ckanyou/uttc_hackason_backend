@@ -33,3 +33,23 @@ test("Gemini の応答から画像を取り出す（文字の part が先にあ�
   assert.equal(imageFromResponse(body).toString(), "abc");
   assert.throws(() => imageFromResponse({ candidates: [] }), /画像が返りませんでした/);
 });
+
+test("時間切れが続くモデルは、次のモデルに切り替えて作る", async () => {
+  const { generate } = await import("./images.mjs");
+  const calls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const model = url.match(/models\/(.*?):/)[1];
+    calls.push(model);
+    if (model === "gemini-3.1-flash-lite-image") throw new Error("The operation was aborted due to timeout");
+    const data = Buffer.from("img").toString("base64");
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { data } }] } }] }), { status: 200 });
+  };
+  try {
+    const img = await generate({ getAccessToken: async () => "t" }, "p", "a bag");
+    assert.equal(img.toString(), "img");
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-lite-image", "gemini-3.1-flash-image"]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
