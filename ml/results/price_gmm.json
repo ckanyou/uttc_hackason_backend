@@ -8,6 +8,8 @@
   ],
   "train_items": 6989,
   "test_outlier_rate": 0.008838383838383838,
+  "detect_price_x0_2": 0.432449494949495,
+  "detect_price_x5": 0.08901515151515152,
   "typical_usd": [
    2.71,
    399.3
@@ -21,6 +23,8 @@
   ],
   "train_items": 118108,
   "test_outlier_rate": 0.008972493591076006,
+  "detect_price_x0_2": 0.3582415298274787,
+  "detect_price_x5": 0.10586849580821728,
   "typical_usd": [
    3.02,
    367.81
@@ -35,6 +39,8 @@
   ],
   "train_items": 34844,
   "test_outlier_rate": 0.006610316428261812,
+  "detect_price_x0_2": 0.34926311226701345,
+  "detect_price_x5": 0.1065236237537928,
   "typical_usd": [
    3.01,
    574.06
@@ -49,6 +55,8 @@
   ],
   "train_items": 131248,
   "test_outlier_rate": 0.004685920798750421,
+  "detect_price_x0_2": 0.23766500260328932,
+  "detect_price_x5": 0.0828764815778996,
   "typical_usd": [
    3.01,
    1202.34
@@ -63,6 +71,8 @@
   ],
   "train_items": 7069,
   "test_outlier_rate": 0.013577023498694517,
+  "detect_price_x0_2": 0.32845953002610967,
+  "detect_price_x5": 0.10287206266318538,
   "typical_usd": [
    2.75,
    553.15
@@ -78,6 +88,8 @@
   ],
   "train_items": 18976,
   "test_outlier_rate": 0.01338306274681878,
+  "detect_price_x0_2": 0.3591487494515138,
+  "detect_price_x5": 0.12066695919262835,
   "typical_usd": [
    2.94,
    424.39
@@ -91,6 +103,8 @@
   ],
   "train_items": 124283,
   "test_outlier_rate": 0.006347876522523684,
+  "detect_price_x0_2": 0.29177676097183736,
+  "detect_price_x5": 0.08945028033769414,
   "typical_usd": [
    3.01,
    493.58
@@ -104,6 +118,8 @@
   ],
   "train_items": 156464,
   "test_outlier_rate": 0.008541204126942667,
+  "detect_price_x0_2": 0.4316050672587175,
+  "detect_price_x5": 0.12098733185320622,
   "typical_usd": [
    3.01,
    232.56
@@ -117,6 +133,8 @@
   ],
   "train_items": 186179,
   "test_outlier_rate": 0.010422194391967905,
+  "detect_price_x0_2": 0.3032412812294369,
+  "detect_price_x5": 0.11920782832034982,
   "typical_usd": [
    3.86,
    698.42
@@ -130,6 +148,8 @@
   ],
   "train_items": 6713,
   "test_outlier_rate": 0.003986048829098156,
+  "detect_price_x0_2": 0.45739910313901344,
+  "detect_price_x5": 0.07075236671649228,
   "typical_usd": [
    2.68,
    299.92
@@ -144,6 +164,8 @@
   ],
   "train_items": 34740,
   "test_outlier_rate": 0.007003618536243726,
+  "detect_price_x0_2": 0.2641531457919925,
+  "detect_price_x5": 0.07061982024045757,
   "typical_usd": [
    3.01,
    1092.95
@@ -157,6 +179,8 @@
   ],
   "train_items": 5556,
   "test_outlier_rate": 0.005333333333333333,
+  "detect_price_x0_2": 0.444,
+  "detect_price_x5": 0.09533333333333334,
   "typical_usd": [
    2.75,
    315.41
@@ -170,6 +194,8 @@
   ],
   "train_items": 30160,
   "test_outlier_rate": 0.009123842747886758,
+  "detect_price_x0_2": 0.22957198443579765,
+  "detect_price_x5": 0.09043338253052462,
   "typical_usd": [
    3.04,
    898.34
@@ -184,6 +210,8 @@
   ],
   "train_items": 3606,
   "test_outlier_rate": 0.0053475935828877,
+  "detect_price_x0_2": 0.2713903743315508,
+  "detect_price_x5": 0.08957219251336898,
   "typical_usd": [
    4.0,
    791.05
@@ -197,6 +225,8 @@
   ],
   "train_items": 356364,
   "test_outlier_rate": 0.009720561052517125,
+  "detect_price_x0_2": 0.30083722953136893,
+  "detect_price_x5": 0.1010329455257149,
   "typical_usd": [
    2.63,
    548.77
@@ -210,6 +240,8 @@
   ],
   "train_items": 91125,
   "test_outlier_rate": 0.009409488633865365,
+  "detect_price_x0_2": 0.29538759178648377,
+  "detect_price_x5": 0.0689882601239942,
   "typical_usd": [
    2.86,
    793.14
@@ -224,6 +256,8 @@
   ],
   "train_items": 697416,
   "test_outlier_rate": 0.010183405809302083,
+  "detect_price_x0_2": 0.33129162046202704,
+  "detect_price_x5": 0.057053779297612066,
   "typical_usd": [
    3.2,
    849.71

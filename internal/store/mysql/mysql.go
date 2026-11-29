@@ -116,7 +116,7 @@ func insertImages(ctx context.Context, tx *sql.Tx, it domain.Item) error {
 }
 
 const (
-	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id
+	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition, i.shipping_payer
 FROM items i
 LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
@@ -198,7 +198,7 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 	out := make([]domain.ItemSummary, 0, f.Limit)
 	for rows.Next() {
 		var it domain.ItemSummary
-		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID); err != nil {
+		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID, &it.Condition, &it.Payer); err != nil {
 			return nil, err
 		}
 		out = append(out, it)

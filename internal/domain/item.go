@@ -70,8 +70,10 @@ type ItemSummary struct {
 	Thumbnail string     `json:"thumbnail"`
 	LikeCount int        `json:"likeCount"`
 	CreatedAt time.Time  `json:"createdAt"`
-	// CategoryID はおすすめの計算に使う（一覧の JSON には出さない。通信量を増やさない）
-	CategoryID string `json:"-"`
+	// CategoryID・Condition・Payer はおすすめの計算に使う（一覧の JSON には出さない。通信量を増やさない）
+	CategoryID string        `json:"-"`
+	Condition  Condition     `json:"-"`
+	Payer      ShippingPayer `json:"-"`
 }
 
 // NewItemInput は出品フォームの入力。

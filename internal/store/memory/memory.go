@@ -133,7 +133,8 @@ func summarize(it domain.Item) domain.ItemSummary {
 		thumb = it.Images[0]
 	}
 	return domain.ItemSummary{ID: it.ID, Title: it.Title, Price: it.Price, Status: it.Status,
-		Thumbnail: thumb, LikeCount: it.LikeCount, CreatedAt: it.CreatedAt, CategoryID: it.CategoryID}
+		Thumbnail: thumb, LikeCount: it.LikeCount, CreatedAt: it.CreatedAt, CategoryID: it.CategoryID,
+		Condition: it.Condition, Payer: it.Payer}
 }
 
 func (s *Store) GetItem(_ context.Context, id string) (domain.Item, error) {

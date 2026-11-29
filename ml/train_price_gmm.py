@@ -66,6 +66,9 @@ def main():
             "tiers_usd": [round(float(np.exp(cp["mu"])), 2) for cp in comps],
             "train_items": int(len(x)),
             "test_outlier_rate": float((tll < thr).mean()) if len(tll) else None,
+            # わざと価格を 1/5・5倍にした商品を「外れ」と言えた割合（外れ検知の見逃しにくさ）
+            "detect_price_x0_2": float((g.score_samples(tx + np.log(0.2)) < thr).mean()) if len(tx) else None,
+            "detect_price_x5": float((g.score_samples(tx + np.log(5.0)) < thr).mean()) if len(tx) else None,
             "typical_usd": [round(float(np.exp(ok.min())), 2), round(float(np.exp(ok.max())), 2)],
         }
         for v in rng.choice(np.concatenate([tx[:, 0], np.log([0.5, 5000.0])]) if len(tx) else np.log([0.5, 5000.0]), size=8):

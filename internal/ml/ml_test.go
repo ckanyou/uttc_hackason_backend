@@ -81,25 +81,65 @@ func BenchmarkPredict(b *testing.B) {
 func TestReco(t *testing.T) {
 	m, _ := Load()
 	r := m.Reco
-	seeds := []Seed{{Category: "Electronics", PriceUSD: 50, Weight: 1}}
-	same, ok1 := r.Score(seeds, "Electronics", 55)
-	far, _ := r.Score(seeds, "Electronics", 1500)
-	other, _ := r.Score(seeds, "Pet Supplies", 55)
+	seeds := []Seed{{Item: Item{Category: "Electronics", PriceUSD: 50, Condition: 3}, Weight: 1}}
+	sc := func(s []Seed, cat string, usd float64, cond int) (float64, bool) {
+		return r.Score(s, Item{Category: cat, PriceUSD: usd, Condition: cond})
+	}
+	same, ok1 := sc(seeds, "Electronics", 55, 3)
+	far, _ := sc(seeds, "Electronics", 1500, 3)
+	other, _ := sc(seeds, "Pet Supplies", 55, 3)
 	if !ok1 || !(same > far) || !(same > other) {
 		t.Fatalf("same category & close price should rank first: same=%.2f far=%.2f other=%.2f", same, far, other)
 	}
-	if _, ok := r.Score(nil, "Electronics", 50); ok {
+	// 中古の手がかりからは、新品より中古の方が上（状態の部品）
+	used, _ := sc(seeds, "Electronics", 55, 3)
+	brandNew, _ := sc(seeds, "Electronics", 55, 1)
+	if !(used > brandNew) {
+		t.Fatalf("condition: used=%.3f new=%.3f", used, brandNew)
+	}
+	if _, ok := r.Score(nil, Item{Category: "Electronics", PriceUSD: 50}); ok {
 		t.Fatal("no seeds")
 	}
-	if _, ok := r.Score(seeds, "no such", 50); ok {
+	if _, ok := sc(seeds, "no such", 50, 3); ok {
 		t.Fatal("unknown category")
 	}
 	// 手がかりが2つなら、どちらに近い商品も点が上がる
-	two := append(seeds, Seed{Category: "Books", PriceUSD: 10, Weight: 1})
-	b1, _ := r.Score(seeds, "Books", 10)
-	b2, _ := r.Score(two, "Books", 10)
+	two := append(seeds, Seed{Item: Item{Category: "Books", PriceUSD: 10, Condition: 3}, Weight: 1})
+	b1, _ := sc(seeds, "Books", 10, 3)
+	b2, _ := sc(two, "Books", 10, 3)
 	if !(b2 > b1) {
 		t.Fatal("second seed should help")
+	}
+}
+
+// Python（ml/train_reco.py）と同じ点数を出す。
+func TestRecoMatchesPython(t *testing.T) {
+	m, _ := Load()
+	var cases []struct {
+		Seeds []struct {
+			Category   string
+			PriceUSD   float64
+			Condition  int
+			SellerPays bool
+			Weight     float64
+		}
+		Cand  Item
+		Score float64
+	}
+	b, _ := os.ReadFile("testdata/reco_cases.json")
+	if err := json.Unmarshal(b, &cases); err != nil || len(cases) == 0 {
+		t.Fatal("reco cases", err)
+	}
+	for i, c := range cases {
+		var seeds []Seed
+		for _, s := range c.Seeds {
+			seeds = append(seeds, Seed{Item: Item{Category: s.Category, PriceUSD: s.PriceUSD, Condition: s.Condition, SellerPays: s.SellerPays}, Weight: s.Weight})
+		}
+		got, ok := m.Reco.Score(seeds, c.Cand)
+		// モデルは小数5桁に丸めて書き出すので、Python の点数とは 1e-3 まで一致すればよい
+		if !ok || math.Abs(got-c.Score) > 1e-3 {
+			t.Fatalf("case %d: go=%.6f python=%.6f", i, got, c.Score)
+		}
 	}
 }
 
