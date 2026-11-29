@@ -665,7 +665,7 @@ func TestReportsAndBlocks(t *testing.T) {
 	}
 
 	for range 2 { // 2回目は何もしない
-		if err := s.SetBlock(ctx, a, seller.ID, true, now); err != nil {
+		if err := s.SetBlock(ctx, a.ID, seller.ID, true, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -689,7 +689,7 @@ func TestReportsAndBlocks(t *testing.T) {
 			t.Fatal("blocked seller's item must be excluded")
 		}
 	}
-	if err := s.SetBlock(ctx, a, seller.ID, false, now); err != nil {
+	if err := s.SetBlock(ctx, a.ID, seller.ID, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := s.BlockedBetween(ctx, a.ID, seller.ID); ok {
