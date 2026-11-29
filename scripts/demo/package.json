@@ -1,0 +1,13 @@
+{
+  "name": "demo-data",
+  "private": true,
+  "type": "module",
+  "description": "デモ用の架空のユーザー・商品を、画像の生成から DB への投入まで行う（消すこともできる）",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@google-cloud/storage": "^9.0.0",
+    "google-auth-library": "^10.0.0",
+    "mysql2": "^3.11.0",
+    "sharp": "^0.35.6"
+  }
+}
