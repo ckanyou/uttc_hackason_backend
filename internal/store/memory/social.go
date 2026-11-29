@@ -145,3 +145,24 @@ func (s *Store) MarkNotificationsRead(_ context.Context, userID string, _ time.T
 	}
 	return nil
 }
+
+func (s *Store) Likers(_ context.Context, itemID string, limit int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type liker struct {
+		id string
+		at time.Time
+	}
+	var ls []liker
+	for k, at := range s.likes {
+		if k[1] == itemID {
+			ls = append(ls, liker{k[0], at})
+		}
+	}
+	sort.Slice(ls, func(i, j int) bool { return ls[i].at.After(ls[j].at) })
+	out := []string{}
+	for _, l := range ls[:min(len(ls), limit)] {
+		out = append(out, l.id)
+	}
+	return out, nil
+}

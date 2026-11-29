@@ -39,14 +39,15 @@ type LikeState struct {
 type NotificationType string
 
 const (
-	NotifyLike     NotificationType = "like"     // 自分の出品にいいね
-	NotifyComment  NotificationType = "comment"  // 自分の出品にコメント
-	NotifyPurchase NotificationType = "purchase" // 自分の出品が購入された
-	NotifyReview   NotificationType = "review"   // 取引相手からコメントが届いた
-	NotifyCancel   NotificationType = "cancel"   // 取引相手が取引をキャンセルした
-	NotifyShipped  NotificationType = "shipped"  // 買った商品が発送された
-	NotifyReceived NotificationType = "received" // 売った商品を購入者が受け取った（取引完了）
-	NotifyHidden   NotificationType = "hidden"   // 自分の出品が、複数の人からの通報で非公開になった
+	NotifyLike      NotificationType = "like"       // 自分の出品にいいね
+	NotifyComment   NotificationType = "comment"    // 自分の出品にコメント
+	NotifyPurchase  NotificationType = "purchase"   // 自分の出品が購入された
+	NotifyReview    NotificationType = "review"     // 取引相手からコメントが届いた
+	NotifyCancel    NotificationType = "cancel"     // 取引相手が取引をキャンセルした
+	NotifyShipped   NotificationType = "shipped"    // 買った商品が発送された
+	NotifyReceived  NotificationType = "received"   // 売った商品を購入者が受け取った（取引完了）
+	NotifyHidden    NotificationType = "hidden"     // 自分の出品が、複数の人からの通報で非公開になった
+	NotifyPriceDrop NotificationType = "price_drop" // いいねした商品が値下げされた
 )
 
 // Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。
@@ -59,6 +60,9 @@ type Notification struct {
 	ActorID       string           `json:"actorId,omitempty"`
 	ActorNickname string           `json:"actorNickname,omitempty"`
 	TransactionID string           `json:"transactionId,omitempty"`
-	Read          bool             `json:"read"`
-	CreatedAt     time.Time        `json:"createdAt"`
+	// Price・PrevPrice は値下げのお知らせ（price_drop）の新しい価格と元の価格
+	Price     int       `json:"price,omitempty"`
+	PrevPrice int       `json:"prevPrice,omitempty"`
+	Read      bool      `json:"read"`
+	CreatedAt time.Time `json:"createdAt"`
 }

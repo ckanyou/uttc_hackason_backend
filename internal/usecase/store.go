@@ -90,6 +90,8 @@ type Store interface {
 	// changed は状態が実際に変わったか（同じ操作の2回目は false。お知らせを重ねて出さないため）。
 	SetLike(ctx context.Context, userID, itemID string, on bool, at time.Time) (count int, changed bool, err error)
 	IsLiked(ctx context.Context, userID, itemID string) (bool, error)
+	// Likers はその商品にいいねした人の ID を、新しい順に最大 limit 人返す（値下げのお知らせ用）。
+	Likers(ctx context.Context, itemID string, limit int) ([]string, error)
 	// LikedItems はいいねした商品を、いいねした新しい順に返す（取り下げられた商品は除く）。
 	LikedItems(ctx context.Context, userID string, limit int) ([]domain.ItemSummary, error)
 
