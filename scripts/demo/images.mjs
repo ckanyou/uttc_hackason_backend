@@ -81,7 +81,7 @@ async function main() {
   const urls = existsSync(urlsPath) ? JSON.parse(readFileSync(urlsPath, "utf8")) : {};
   const toGenerate = items.filter((it) => !existsSync(OUT + it.key + ".png"));
   const toUpload = items.filter((it) => !urls[it.key]);
-  console.log(`画像を生成する商品: ${toGenerate.length} 件（費用の目安 $最大 ${(toGenerate.length * USD_PER_IMAGE).toFixed(2)}、約 ${Math.round(toGenerate.length * USD_PER_IMAGE * 150)} 円）`);
+  console.log(`画像を生成する商品: ${toGenerate.length} 件（費用の目安 最大 $${(toGenerate.length * USD_PER_IMAGE).toFixed(2)}、約 ${Math.round(toGenerate.length * USD_PER_IMAGE * 150)} 円）`);
   console.log(`Storage に上げる商品: ${toUpload.length} 件 / 全 ${items.length} 件`);
   if (!args.apply) {
     console.log("確認だけです。--apply を付けると生成・アップロードします。");
