@@ -7,7 +7,7 @@
 // 生成した画像は out/<key>.png に残すので、2回目以降は生成しない（お金がかからない）。
 // 気に入らない画像は out/<key>.png を消して --apply をやり直せば、その商品だけ作り直す。
 // 環境変数: IMAGE_BUCKET（例 xxx.firebasestorage.app）, GOOGLE_CLOUD_PROJECT（省略時は gcloud の設定）,
-//           IMAGE_MODEL（省略時は MODELS を上から試し、使えた最初のモデルを使う）
+//           IMAGE_MODEL（最初に試すモデル。だめなら残りも試す）, IMAGE_TIMEOUT_MS（1回の待ち時間、既定 180000）
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { execSync } from "node:child_process";
@@ -18,9 +18,11 @@ import sharp from "sharp";
 import { items } from "./data.mjs";
 
 // Imagen 4 は 2026-06-30 で提供終了（後継は Gemini の画像生成）。安い順に試し、404 なら次へ。
+const DEFAULT_MODELS = ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-image", "gemini-2.5-flash-image"];
+// IMAGE_MODEL は「最初に試すモデル」。だめなときは残りのモデルにも切り替える
 export const MODELS = process.env.IMAGE_MODEL
-  ? [process.env.IMAGE_MODEL]
-  : ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-image", "gemini-2.5-flash-image"];
+  ? [process.env.IMAGE_MODEL, ...DEFAULT_MODELS.filter((m) => m !== process.env.IMAGE_MODEL)]
+  : DEFAULT_MODELS;
 // 1枚あたりの上限の目安（出力 約1,100トークン × $60/100万トークン）。安いモデルならこれより下がる
 export const USD_PER_IMAGE = 0.07;
 const MAIN_EDGE = 1280, THUMB_EDGE = 480, QUALITY = 82; // ブラウザでの出品と同じ値
@@ -37,7 +39,7 @@ export async function toListingImages(png) {
   return { main, thumb };
 }
 
-const TIMEOUT_MS = 90_000; // 1回の待ち時間の上限（応答の本文を読み終えるまで）
+const TIMEOUT_MS = Number(process.env.IMAGE_TIMEOUT_MS) || 180_000; // 1回の待ち時間の上限（応答の本文を読み終えるまで）
 let usable = null; // 使えたモデル（2枚目からはこれだけを使う）
 
 async function callModel(auth, project, model, prompt) {
