@@ -28,6 +28,9 @@ func (s *Service) StartConversation(ctx context.Context, u domain.User, itemID s
 	if it.SellerID == u.ID {
 		return domain.Conversation{}, domain.ErrForbidden
 	}
+	if err := s.checkBlock(ctx, u.ID, it.SellerID); err != nil {
+		return domain.Conversation{}, err
+	}
 	now := s.now()
 	return s.store.CreateConversation(ctx, domain.Conversation{
 		ID: domain.NewID(), ItemID: it.ID, BuyerID: u.ID, SellerID: it.SellerID,
@@ -95,8 +98,15 @@ func (s *Service) Messages(ctx context.Context, u domain.User, id, after string,
 }
 
 func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body string) (domain.Message, error) {
-	_, role, err := s.member(ctx, u, id)
+	c, role, err := s.member(ctx, u, id)
 	if err != nil {
+		return domain.Message{}, err
+	}
+	other := c.SellerID
+	if role == domain.RoleSeller {
+		other = c.BuyerID
+	}
+	if err := s.checkBlock(ctx, u.ID, other); err != nil {
 		return domain.Message{}, err
 	}
 	body, err = domain.NormalizeMessage(body)

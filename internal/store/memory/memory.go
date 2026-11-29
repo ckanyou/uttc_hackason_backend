@@ -28,6 +28,8 @@ type Store struct {
 	likes      map[[2]string]time.Time          // {user, item} → いいねした時刻
 	comments   map[string]domain.Comment        // ID → コメント
 	notifs     map[string][]domain.Notification // ユーザー ID → 古い順
+	reports    map[string]domain.Report         // ID → 通報
+	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
 }
 
 func New(categories []domain.Category) *Store {
@@ -38,6 +40,7 @@ func New(categories []domain.Category) *Store {
 		convs: map[string]domain.Conversation{}, convByKey: map[string]string{}, messages: map[string][]domain.Message{},
 		reviews: map[string][]domain.Review{},
 		likes:   map[[2]string]time.Time{}, comments: map[string]domain.Comment{}, notifs: map[string][]domain.Notification{},
+		reports: map[string]domain.Report{}, blocks: map[[2]string]time.Time{},
 	}
 }
 
@@ -103,6 +106,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.HideSold && it.Status == domain.ItemSold:
 		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
+		case f.ExcludeBlockedBy != "" && !s.blocks[[2]string{f.ExcludeBlockedBy, it.SellerID}].IsZero():
 		case !matchesAll(it, usecase.SearchTerms(f.Query)):
 		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:

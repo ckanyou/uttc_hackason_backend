@@ -91,6 +91,8 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, r, http.StatusUnauthorized, errorBody{Error: "unauthorized"}, private)
 	case errors.Is(err, errNotRegistered):
 		writeJSON(w, r, http.StatusForbidden, errorBody{Error: "registration required"}, private)
+	case errors.Is(err, domain.ErrBlocked):
+		writeJSON(w, r, http.StatusForbidden, errorBody{Error: "blocked"}, private)
 	case errors.Is(err, domain.ErrForbidden):
 		writeJSON(w, r, http.StatusForbidden, errorBody{Error: "forbidden"}, private)
 	case errors.Is(err, domain.ErrNotFound):

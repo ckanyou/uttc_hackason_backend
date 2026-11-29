@@ -162,6 +162,10 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 		where = append(where, "i.seller_id <> ?")
 		args = append(args, f.ExcludeSellerID)
 	}
+	if f.ExcludeBlockedBy != "" {
+		where = append(where, "NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ? AND b.blocked_id = i.seller_id)")
+		args = append(args, f.ExcludeBlockedBy)
+	}
 	if f.CategoryID != "" {
 		where = append(where, "i.category_id = ?")
 		args = append(args, f.CategoryID)

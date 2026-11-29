@@ -72,6 +72,9 @@ func (s *Service) AddComment(ctx context.Context, u domain.User, itemID, body st
 	if it.Status != domain.ItemOnSale {
 		return domain.Comment{}, domain.ErrConflict
 	}
+	if err := s.checkBlock(ctx, u.ID, it.SellerID); err != nil {
+		return domain.Comment{}, err
+	}
 	body, err = domain.NormalizeComment(body)
 	if err != nil {
 		return domain.Comment{}, err
@@ -118,7 +121,7 @@ func (s *Service) MarkNotificationsRead(ctx context.Context, u domain.User) erro
 // notify はお知らせを作る。自分の操作は自分に知らせない。
 // お知らせは付随する記録なので、保存に失敗しても元の操作（いいね・購入など）は取り消さない。
 func (s *Service) notify(ctx context.Context, to string, actor domain.User, n domain.Notification) {
-	if to == "" || to == actor.ID {
+	if to == "" || (actor.ID != "" && to == actor.ID) {
 		return
 	}
 	n.ID, n.UserID, n.ActorID, n.ActorNickname, n.CreatedAt = domain.NewID(), to, actor.ID, actor.Nickname, s.now()

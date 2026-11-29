@@ -269,6 +269,11 @@ func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string
 	if err := in.Validate(); err != nil {
 		return domain.Transaction{}, err
 	}
+	if it, err := s.store.GetItem(ctx, itemID); err == nil {
+		if err := s.checkBlock(ctx, buyer.ID, it.SellerID); err != nil {
+			return domain.Transaction{}, err
+		}
+	}
 	now := s.now().UTC()
 	addr := in.Address
 	// 配送方法はストアが商品行をロックしたうえで写す（購入と同時の編集で食い違わないように）

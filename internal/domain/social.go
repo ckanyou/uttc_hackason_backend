@@ -46,6 +46,7 @@ const (
 	NotifyCancel   NotificationType = "cancel"   // 取引相手が取引をキャンセルした
 	NotifyShipped  NotificationType = "shipped"  // 買った商品が発送された
 	NotifyReceived NotificationType = "received" // 売った商品を購入者が受け取った（取引完了）
+	NotifyHidden   NotificationType = "hidden"   // 自分の出品が、複数の人からの通報で非公開になった
 )
 
 // Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。

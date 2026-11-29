@@ -21,8 +21,10 @@ type ItemFilter struct {
 	ExcludeSellerID string
 	// HideSold は取引が終わった（売り切れの）商品を除く。「さがす」の一覧用。プロフィール・マイページ・AI の価格の参考には含める
 	HideSold bool
-	Limit    int
-	Cursor   *Cursor
+	// ExcludeBlockedBy はその人がブロックした出品者の商品を除く（「さがす」とおすすめ用）
+	ExcludeBlockedBy string
+	Limit            int
+	Cursor           *Cursor
 }
 
 // Cursor は (created_at, id) の組で次ページの開始位置を表す。OFFSET を使わないので深いページでも遅くならない。
@@ -101,4 +103,15 @@ type Store interface {
 	// ListNotifications は新しい順に返す。
 	ListNotifications(ctx context.Context, userID string, limit int) ([]domain.Notification, error)
 	MarkNotificationsRead(ctx context.Context, userID string, at time.Time) error
+
+	// AddReport は通報を保存し、その対象を通報した人の数（今回を含む）を返す。同じ人の2回目は domain.ErrConflict。
+	AddReport(ctx context.Context, r domain.Report) (reporters int, err error)
+	// SetBlock は blocker が blocked をブロックする（on）/解除する。同じ操作の2回目は何もしない。
+	SetBlock(ctx context.Context, blockerID, blockedID string, on bool, at time.Time) error
+	// BlockedBetween は a と b のどちらかが相手をブロックしているか。
+	BlockedBetween(ctx context.Context, a, b string) (bool, error)
+	// IsBlocking は blocker が blocked をブロックしているか（プロフィールのボタンの表示用）。
+	IsBlocking(ctx context.Context, blockerID, blockedID string) (bool, error)
+	// ListBlocks はブロックした相手を、新しい順に返す。
+	ListBlocks(ctx context.Context, blockerID string, limit int) ([]domain.BlockedUser, error)
 }
