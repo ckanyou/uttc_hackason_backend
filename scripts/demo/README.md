@@ -20,6 +20,7 @@ export IMAGE_BUCKET=$(gcloud storage buckets list --format='value(name)' | grep 
 
 node images.mjs            # 確認（生成する枚数と費用）
 node images.mjs --apply    # 生成してアップロード
+node check.mjs             # 画像の検査と一覧画像 out/sheet.jpg（--online で Storage の URL も確認）
 node seed.mjs              # 確認（データの検査と件数）
 node seed.mjs --apply      # 入れる
 node seed.mjs --clean      # 消すとき
