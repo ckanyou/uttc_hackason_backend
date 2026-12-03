@@ -32,6 +32,7 @@ type Store struct {
 	reports    map[string]domain.Report         // ID → 通報
 	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
 	follows    map[[2]string]time.Time          // {follower, followee} → フォローした時刻
+	aliases    map[string][]string              // タグの正規化形 → 言い換え
 }
 
 func New(categories []domain.Category) *Store {
@@ -43,7 +44,7 @@ func New(categories []domain.Category) *Store {
 		reviews: map[string][]domain.Review{},
 		likes:   map[[2]string]time.Time{}, comments: map[string]domain.Comment{}, notifs: map[string][]domain.Notification{},
 		reports: map[string]domain.Report{}, blocks: map[[2]string]time.Time{}, follows: map[[2]string]time.Time{},
-		bids: map[string][]domain.Bid{},
+		bids: map[string][]domain.Bid{}, aliases: map[string][]string{},
 	}
 }
 
@@ -111,6 +112,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
 		case f.ExcludeBlockedBy != "" && !s.blocks[[2]string{f.ExcludeBlockedBy, it.SellerID}].IsZero():
+		case f.Tag != "" && !hasTagKey(it, f.Tag, false):
 		case !matchesAll(it, usecase.SearchTerms(f.Query)):
 		case f.Cursor != nil && !beforeCursor(it, f.Cursor):
 		default:
@@ -167,6 +169,7 @@ func (s *Store) GetItem(_ context.Context, id string) (domain.Item, error) {
 	}
 	it.Images = append(make([]string, 0, len(it.Images)), it.Images...) // 0枚でも JSON は null でなく []
 	copyAuction(&it)
+	copyTags(&it)
 	return it, nil
 }
 
@@ -178,6 +181,7 @@ func (s *Store) CreateItem(_ context.Context, it domain.Item) error {
 	}
 	it.Images = append([]string(nil), it.Images...)
 	copyAuction(&it)
+	copyTags(&it)
 	s.items[it.ID] = it
 	return nil
 }
@@ -435,11 +439,91 @@ func matchesAll(it domain.Item, terms []string) bool {
 		if len([]rune(t)) < 2 {
 			in = title
 		}
-		if !strings.Contains(in, t) {
+		// 本文に無くても、タグ（別名を含む・表記ゆれをそろえた形）に一致すればよい
+		if !strings.Contains(in, t) && !hasTagKey(it, domain.NormalizeTag(t), len([]rune(t)) >= 2) {
 			return false
 		}
 	}
 	return true
+}
+
+// hasTagKey はタグの鍵に n があるか（prefix なら n で始まる鍵でもよい）。MySQL 版の item_tag_keys と同じ。
+func hasTagKey(it domain.Item, n string, prefix bool) bool {
+	if n == "" {
+		return false
+	}
+	for _, r := range it.TagRows {
+		for _, k := range r.Keys {
+			if k == n || prefix && strings.HasPrefix(k, n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func copyTags(it *domain.Item) {
+	it.TagRows = append([]domain.ItemTag{}, it.TagRows...)
+	it.Tags = make([]string, len(it.TagRows))
+	for i, r := range it.TagRows {
+		it.Tags[i] = r.Label
+	}
+}
+
+func (s *Store) TagAliases(_ context.Context, norms []string) (map[string][]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string][]string{}
+	for _, n := range norms {
+		if a, ok := s.aliases[n]; ok {
+			out[n] = append([]string{}, a...)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) SaveTagAliases(_ context.Context, m map[string][]string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n, a := range m {
+		s.aliases[n] = append([]string{}, a...)
+	}
+	return nil
+}
+
+func (s *Store) PopularTags(_ context.Context, prefix string, limit int) ([]domain.TagCount, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := map[string]int{}
+	label := map[string]string{}
+	for _, it := range s.items {
+		if it.Status != domain.ItemOnSale {
+			continue
+		}
+		for _, r := range it.TagRows {
+			if !strings.HasPrefix(r.Norm, prefix) {
+				continue
+			}
+			count[r.Norm]++
+			if l, ok := label[r.Norm]; !ok || r.Label < l {
+				label[r.Norm] = r.Label
+			}
+		}
+	}
+	out := []domain.TagCount{}
+	for n, c := range count {
+		out = append(out, domain.TagCount{Label: label[n], Count: c})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Label < out[j].Label
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 func (s *Store) UpdateItem(_ context.Context, it domain.Item) error {
@@ -452,6 +536,10 @@ func (s *Store) UpdateItem(_ context.Context, it domain.Item) error {
 	it.Status, it.CreatedAt, it.LikeCount = cur.Status, cur.CreatedAt, cur.LikeCount
 	it.Images = append([]string(nil), it.Images...)
 	copyAuction(&it)
+	if it.TagRows == nil { // 省略なら今のタグのまま
+		it.TagRows = cur.TagRows
+	}
+	copyTags(&it)
 	s.items[it.ID] = it
 	return nil
 }

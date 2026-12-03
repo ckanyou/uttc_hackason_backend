@@ -118,6 +118,8 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/ai/item-qa", a.aiQA)
 	mux.HandleFunc("POST /api/v1/ai/search", a.aiSearch)
 	mux.HandleFunc("POST /api/v1/ai/item-check", a.aiItemCheck)
+	mux.HandleFunc("POST /api/v1/ai/tags", a.aiTags)
+	mux.HandleFunc("GET /api/v1/tags", a.listTags)
 
 	mux.HandleFunc("GET /api/v1/transactions", a.listTransactions)
 	mux.HandleFunc("GET /api/v1/transactions/{id}", a.getTransaction)
@@ -174,8 +176,10 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		// 取引が終わった商品は「さがす」に出さない（もう買えないので）。商品ページ・プロフィールでは見られる
 		HideSold: true,
 		Limit:    atoi(q.Get("limit")),
+		// tag はタグで絞り込む（表記ゆれは usecase がそろえる）
+		Tag: strings.TrimSpace(q.Get("tag")),
 	}
-	if len([]rune(f.Query)) > 100 {
+	if len([]rune(f.Query)) > 100 || len([]rune(f.Tag)) > domain.MaxTagRunes*2 {
 		a.writeError(w, r, errBadRequest)
 		return
 	}

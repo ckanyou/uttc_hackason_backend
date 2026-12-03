@@ -152,12 +152,12 @@ func run(log *slog.Logger) error {
 			Token: &ai.MetadataToken{HTTP: &http.Client{Timeout: 3 * time.Second}},
 			HTTP:  outbound,
 		}
-		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, Market: v, Negotiator: v, QA: v, Search: v, Checker: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: v, Attrs: v, Market: v, Negotiator: v, QA: v, Search: v, Checker: v, Tagger: v, Images: ai.NewImageFetcher(&http.Client{Timeout: 5 * time.Second}, isOwnImage)}
 		log.Info("ai enabled", "model", cfg.aiModel, "location", cfg.aiLocation)
 	case !cfg.production:
 		log.Warn("AI_PROJECT is empty: AI returns fixed text (development only)")
 		fake := ai.Fake{Delay: 30 * time.Millisecond}
-		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, Market: fake, Negotiator: fake, QA: fake, Search: fake, Checker: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
+		aiDeps = &httpapi.AIDeps{Gen: fake, Attrs: fake, Market: fake, Negotiator: fake, QA: fake, Search: fake, Checker: fake, Tagger: fake, Images: ai.NewImageFetcher(outbound, isOwnImage)}
 	default:
 		log.Warn("AI_PROJECT is empty: AI endpoints are disabled")
 	}
@@ -168,6 +168,9 @@ func run(log *slog.Logger) error {
 		os.Exit(1)
 	}
 	svc := usecase.NewService(store, isOwnImage)
+	if aiDeps != nil && aiDeps.Tagger != nil {
+		svc.SetTagAliasAI(httpapi.AliasFunc(aiDeps.Tagger)) // 出品者が自分で作ったタグにも、読み・英語の綴りなどの言い換えを付ける
+	}
 	// 終わったオークションを30秒ごとに締める（落札のお知らせ）。商品ページを開いたときにも締める
 	go svc.RunAuctionCloser(ctx, 30*time.Second, log)
 	h := server.Handler(ctx, server.Options{
