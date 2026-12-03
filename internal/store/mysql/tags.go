@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
+	"github.com/ckanyou/uttc_hackason_backend/internal/usecase"
 )
 
 // writeTags は商品のタグを入れ替える（同じトランザクションの中で）。rows が nil なら何もしない（今のタグのまま）。
@@ -141,6 +142,54 @@ WHERE t.norm LIKE ? GROUP BY t.norm, t.label ORDER BY c DESC, t.label LIMIT ?`, 
 		}
 		idx[n] = len(out)
 		out = append(out, domain.TagCount{Label: l, Count: c})
+	}
+	return out, rows.Err()
+}
+
+// ItemsSharingTags は、鍵を共有する数で数えてから商品を引く（索引 idx_item_tag_keys_norm を使う）。
+func (s *Store) ItemsSharingTags(ctx context.Context, keys []string, excludeID string, f usecase.ItemFilter) ([]domain.SharedTagItem, error) {
+	if len(keys) == 0 {
+		return []domain.SharedTagItem{}, nil
+	}
+	ph := strings.TrimSuffix(strings.Repeat("?, ", len(keys)), ", ")
+	args := make([]any, 0, len(keys)+6)
+	for _, k := range keys {
+		args = append(args, k)
+	}
+	args = append(args, excludeID, f.Now, f.ExcludeSellerID, f.ExcludeBlockedBy, f.Limit)
+	// 連結するのはプレースホルダ（?）だけ。値はすべて args で渡す
+	q := `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition,
+i.shipping_payer, i.sale_type, i.auction_ends_at, i.bid_count, s.shared
+FROM (SELECT item_id, COUNT(*) AS shared FROM item_tag_keys WHERE norm IN (` + ph + `) GROUP BY item_id) s
+JOIN items i ON i.id = s.item_id
+LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
+LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
+WHERE i.id <> ? AND i.status = 'on_sale' AND (i.sale_type = 'fixed' OR i.auction_ends_at > ?)
+  AND i.seller_id <> ?
+  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ? AND b.blocked_id = i.seller_id)
+ORDER BY s.shared DESC, i.created_at DESC
+LIMIT ?` //nolint:gosec // プレースホルダのみ連結
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []domain.SharedTagItem{}
+	for rows.Next() {
+		var it domain.SharedTagItem
+		var sale domain.SaleType
+		var ends sql.NullTime
+		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID,
+			&it.Condition, &it.Payer, &sale, &ends, &it.BidCount, &it.Shared); err != nil {
+			return nil, err
+		}
+		if sale == domain.SaleAuction && ends.Valid {
+			t := ends.Time
+			it.Auction, it.EndsAt = true, &t
+		} else {
+			it.BidCount = 0
+		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }

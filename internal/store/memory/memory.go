@@ -601,3 +601,48 @@ func (s *Store) CountBadges(_ context.Context, userID string) (domain.Badges, er
 	}
 	return b, nil
 }
+
+func (s *Store) ItemsSharingTags(_ context.Context, keys []string, excludeID string, f usecase.ItemFilter) ([]domain.SharedTagItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	out := []domain.SharedTagItem{}
+	for _, it := range s.items {
+		switch {
+		case it.ID == excludeID, it.Status != domain.ItemOnSale:
+			continue
+		case it.Auction != nil && !f.Now.Before(it.Auction.EndsAt):
+			continue
+		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
+			continue
+		case f.ExcludeBlockedBy != "" && !s.blocks[[2]string{f.ExcludeBlockedBy, it.SellerID}].IsZero():
+			continue
+		}
+		n := 0
+		seen := map[string]bool{}
+		for _, r := range it.TagRows {
+			for _, k := range r.Keys {
+				if want[k] && !seen[k] {
+					seen[k] = true
+					n++
+				}
+			}
+		}
+		if n > 0 {
+			out = append(out, domain.SharedTagItem{ItemSummary: summarize(it), Shared: n})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Shared != out[j].Shared {
+			return out[i].Shared > out[j].Shared
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	return out, nil
+}

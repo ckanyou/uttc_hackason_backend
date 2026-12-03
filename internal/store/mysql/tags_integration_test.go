@@ -85,3 +85,29 @@ func TestTagsMySQL(t *testing.T) {
 		t.Fatalf("aliases: %v %v", m, err)
 	}
 }
+
+func TestItemsSharingTagsMySQL(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, viewer := user(t, s), user(t, s)
+	uniq := "sh" + domain.NewID()[16:]
+	tag := func(it domain.Item, labels ...string) {
+		it.TagRows = []domain.ItemTag{}
+		for _, l := range labels {
+			it.TagRows = append(it.TagRows, domain.ItemTag{Label: l, Norm: domain.NormalizeTag(l), Keys: domain.TagKeys(l)})
+		}
+		if err := s.UpdateItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base, two, one, mine := item(t, s, seller), item(t, s, seller), item(t, s, seller), item(t, s, viewer)
+	tag(base, "a"+uniq, "b"+uniq)
+	tag(two, "A"+uniq, "ｂ"+uniq)
+	tag(one, "b"+uniq)
+	tag(mine, "a"+uniq)
+	got, err := s.ItemsSharingTags(ctx, domain.TagKeys("a"+uniq, []string{"b" + uniq}), base.ID,
+		usecase.ItemFilter{Now: time.Now().UTC(), ExcludeSellerID: viewer.ID, Limit: 10})
+	if err != nil || len(got) != 2 || got[0].ID != two.ID || got[0].Shared != 2 || got[1].ID != one.ID || got[0].Thumbnail == "" {
+		t.Fatalf("shared: %+v %v", got, err)
+	}
+}
