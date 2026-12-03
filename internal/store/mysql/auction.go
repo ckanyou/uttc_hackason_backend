@@ -127,17 +127,18 @@ ORDER BY auction_ends_at LIMIT ? FOR UPDATE SKIP LOCKED`, now, limit)
 		if err != nil {
 			return err
 		}
+		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var c domain.ClosedAuction
 			if err := rows.Scan(&c.ItemID, &c.SellerID, &c.Title, &c.Price, &c.WinnerID); err != nil {
-				_ = rows.Close()
 				return err
 			}
 			out = append(out, c)
 		}
-		if err := rows.Close(); err != nil {
+		if err := rows.Err(); err != nil {
 			return err
 		}
+		_ = rows.Close() // UPDATE の前に結果を閉じて接続を空ける
 		for _, c := range out {
 			if _, err := tx.ExecContext(ctx, `UPDATE items SET auction_closed_at = ? WHERE id = ? AND auction_closed_at IS NULL`, now, c.ItemID); err != nil {
 				return err
