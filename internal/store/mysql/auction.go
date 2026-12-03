@@ -116,38 +116,54 @@ WHERE b.item_id = ? ORDER BY b.amount DESC LIMIT ?`, itemID, limit)
 	return out, rows.Err()
 }
 
-// CloseEndedAuctions は「終了時刻を過ぎて、まだ締めていない」行をロックして締める。
-// SKIP LOCKED で、ほかのサーバーが締めている行は飛ばす。UPDATE も auction_closed_at IS NULL を条件にするので、1件は1回だけ返る。
+// CloseEndedAuctions は「終了時刻を過ぎて、まだ締めていない」商品を1件ずつ締める。
+//
+// 1件ごとに「auction_closed_at IS NULL なら今の時刻を入れる」UPDATE を主キーで1回だけ実行し、変わった行が1なら
+// このサーバーが締めた、0ならほかのサーバーが先に締めた（返さない）。複数の行をまとめてロックしないので、
+// 何台が同時に締めてもデッドロックしない（以前の「まとめて FOR UPDATE」はほかの行の締めと索引のロックで
+// デッドロックすることがあった）。入札（商品の行を FOR UPDATE）とは同じ行のロックで順番になり、
+// 終了時刻の条件も UPDATE の中で見るので、延長された直後の商品を締めてしまうことはない。
 func (s *Store) CloseEndedAuctions(ctx context.Context, now time.Time, limit int) ([]domain.ClosedAuction, error) {
-	out := []domain.ClosedAuction{}
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, seller_id, title, price, COALESCE(top_bidder_id, '')
-FROM items WHERE sale_type = 'auction' AND auction_closed_at IS NULL AND auction_ends_at <= ? AND status = 'on_sale'
-ORDER BY auction_ends_at LIMIT ? FOR UPDATE SKIP LOCKED`, now, limit)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var c domain.ClosedAuction
-			if err := rows.Scan(&c.ItemID, &c.SellerID, &c.Title, &c.Price, &c.WinnerID); err != nil {
-				return err
-			}
-			out = append(out, c)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		_ = rows.Close() // UPDATE の前に結果を閉じて接続を空ける
-		for _, c := range out {
-			if _, err := tx.ExecContext(ctx, `UPDATE items SET auction_closed_at = ? WHERE id = ? AND auction_closed_at IS NULL`, now, c.ItemID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	ids, err := s.endedAuctionIDs(ctx, now, limit)
 	if err != nil {
 		return nil, err
 	}
+	out := []domain.ClosedAuction{}
+	for _, id := range ids {
+		res, err := s.db.ExecContext(ctx, `UPDATE items SET auction_closed_at = ?
+WHERE id = ? AND sale_type = 'auction' AND auction_closed_at IS NULL AND auction_ends_at <= ? AND status = 'on_sale'`, now, id, now)
+		if err != nil {
+			return out, err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			continue // ほかのサーバーが先に締めた・入札で延長された
+		}
+		var c domain.ClosedAuction
+		if err := s.db.QueryRowContext(ctx, `SELECT id, seller_id, title, price, COALESCE(top_bidder_id, '') FROM items WHERE id = ?`, id).
+			Scan(&c.ItemID, &c.SellerID, &c.Title, &c.Price, &c.WinnerID); err != nil {
+			return out, err
+		}
+		out = append(out, c)
+	}
 	return out, nil
+}
+
+// endedAuctionIDs は締める候補（ロックはしない。締めるかどうかは1件ずつの UPDATE で決める）。
+func (s *Store) endedAuctionIDs(ctx context.Context, now time.Time, limit int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM items
+WHERE sale_type = 'auction' AND auction_closed_at IS NULL AND auction_ends_at <= ? AND status = 'on_sale'
+ORDER BY auction_ends_at LIMIT ?`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
