@@ -52,8 +52,9 @@ func TestTagsMySQL(t *testing.T) {
 	if find(usecase.ItemFilter{Tag: domain.NormalizeTag("iPhone" + uniq)}) != 1 {
 		t.Error("tag filter")
 	}
-	// 省略（nil）なら今のまま、空なら消える
+	// 省略（nil）なら今のまま、空なら消える（UpdatedAt を変えないと「変わった行が0」になり競合と区別できない）
 	it.TagRows = nil
+	it.UpdatedAt = it.UpdatedAt.Add(time.Microsecond)
 	if err := s.UpdateItem(ctx, it); err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +66,7 @@ func TestTagsMySQL(t *testing.T) {
 		t.Fatalf("popular: %+v %v", pop, err)
 	}
 	it.TagRows = []domain.ItemTag{}
+	it.UpdatedAt = it.UpdatedAt.Add(time.Microsecond)
 	if err := s.UpdateItem(ctx, it); err != nil {
 		t.Fatal(err)
 	}
