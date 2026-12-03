@@ -49,6 +49,12 @@ const (
 	NotifyHidden    NotificationType = "hidden"     // 自分の出品が、複数の人からの通報で非公開になった
 	NotifyPriceDrop NotificationType = "price_drop" // いいねした商品が値下げされた
 	NotifyNewItem   NotificationType = "new_item"   // フォローしている人が出品した
+	// オークション
+	NotifyBid           NotificationType = "bid"            // 自分の出品に入札があった
+	NotifyOutbid        NotificationType = "outbid"         // 入札していた商品で、ほかの人が上回った
+	NotifyAuctionWon    NotificationType = "auction_won"    // 落札した（購入手続きへ）
+	NotifyAuctionSold   NotificationType = "auction_sold"   // 自分の出品が落札された
+	NotifyAuctionUnsold NotificationType = "auction_unsold" // 自分の出品が入札なしで終わった
 )
 
 // Notification はお知らせ1件。名前と商品名は作成時点のものを持つ（一覧を1回の SQL で返すため）。

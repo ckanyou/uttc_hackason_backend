@@ -159,6 +159,7 @@ func (s *Service) ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSum
 			return v, nil
 		}
 	}
+	f.Now = s.now().UTC()
 	items, err := s.store.ListItems(ctx, f)
 	if err != nil {
 		return nil, err
@@ -180,6 +181,14 @@ func (s *Service) GetItem(ctx context.Context, id string) (domain.Item, error) {
 	if it.Status == domain.ItemDraft || it.Status == domain.ItemHidden {
 		return domain.Item{}, domain.ErrNotFound
 	}
+	now := s.now().UTC()
+	if a := it.Auction; a != nil {
+		// 終わっているのにまだ締めていなければ、ここで締める（落札のお知らせを、見に来た時点で必ず出す）
+		if a.ClosedAt == nil && !now.Before(a.EndsAt) {
+			s.CloseEndedAuctions(ctx)
+		}
+		a.Fill(now, it.Price)
+	}
 	return it, nil
 }
 
@@ -194,11 +203,15 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 		Status: domain.ItemOnSale, Campus: in.Campus, CourseCode: in.CourseCode,
 		Shipping: in.Shipping, Images: in.Images, Thumbnail: in.Thumbnail, CreatedAt: now, UpdatedAt: now,
 	}
+	applySaleType(&it, in, now)
 	if err := s.store.CreateItem(ctx, it); err != nil {
 		return domain.Item{}, err
 	}
 	s.firstPage.Clear()
 	s.notifyFollowers(ctx, seller, it)
+	if it.Auction != nil {
+		it.Auction.Fill(now, it.Price)
+	}
 	return it, nil
 }
 
@@ -211,15 +224,24 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 	if err := in.Validate(s.isOwnImage); err != nil {
 		return domain.Item{}, err
 	}
-	prev := it.Price
+	// 入札が入ったオークションは直せない（入札した人との約束が変わるため。ストアでも bid_count = 0 を条件に更新する）
+	if it.Auction != nil && it.Auction.BidCount > 0 {
+		return domain.Item{}, domain.ErrConflict
+	}
+	prev, wasFixed := it.Price, it.SaleType != domain.SaleAuction
+	now := s.now().UTC()
 	it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Images, it.Thumbnail, it.Shipping =
 		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail, in.Shipping
-	it.UpdatedAt = s.now().UTC()
+	it.UpdatedAt = now
+	applySaleType(&it, in, now)
 	if err := s.store.UpdateItem(ctx, it); err != nil {
 		return domain.Item{}, err
 	}
 	s.firstPage.Clear()
-	if it.Price < prev {
+	if it.Auction != nil {
+		it.Auction.Fill(now, it.Price)
+	}
+	if wasFixed && it.SaleType == domain.SaleFixed && it.Price < prev {
 		s.notifyPriceDrop(ctx, seller, it, prev)
 	}
 	return it, nil
@@ -250,6 +272,16 @@ func (s *Service) ownItem(ctx context.Context, seller domain.User, id string) (d
 		return domain.Item{}, domain.ErrConflict
 	}
 	return it, nil
+}
+
+// applySaleType は売り方を商品に写す。オークションは今から AuctionMinutes 分で終わる（入札なしで終わったものを直すと、もう一度始まる）。
+func applySaleType(it *domain.Item, in domain.NewItemInput, now time.Time) {
+	it.SaleType = in.SaleType
+	if in.SaleType != domain.SaleAuction {
+		it.SaleType, it.Auction = domain.SaleFixed, nil
+		return
+	}
+	it.Auction = &domain.Auction{StartPrice: in.Price, EndsAt: now.Add(time.Duration(in.AuctionMinutes) * time.Minute)}
 }
 
 // MyItems は自分の出品（出品中・取引中・売り切れ。取り下げたものは除く）。
@@ -289,7 +321,7 @@ func (s *Service) Purchase(ctx context.Context, buyer domain.User, itemID string
 	tx, err := s.store.Purchase(ctx, domain.Transaction{
 		ID: domain.NewID(), ItemID: itemID, BuyerID: buyer.ID,
 		Status: domain.TxPaid, PaymentMethod: in.PaymentMethod, Address: &addr,
-		CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now, ExpectedPrice: in.ExpectedPrice,
 	})
 	if err != nil {
 		return domain.Transaction{}, err

@@ -28,6 +28,7 @@ type Store struct {
 	likes      map[[2]string]time.Time          // {user, item} → いいねした時刻
 	comments   map[string]domain.Comment        // ID → コメント
 	notifs     map[string][]domain.Notification // ユーザー ID → 古い順
+	bids       map[string][]domain.Bid          // 商品 ID → 入札（古い順）
 	reports    map[string]domain.Report         // ID → 通報
 	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
 	follows    map[[2]string]time.Time          // {follower, followee} → フォローした時刻
@@ -42,6 +43,7 @@ func New(categories []domain.Category) *Store {
 		reviews: map[string][]domain.Review{},
 		likes:   map[[2]string]time.Time{}, comments: map[string]domain.Comment{}, notifs: map[string][]domain.Notification{},
 		reports: map[string]domain.Report{}, blocks: map[[2]string]time.Time{}, follows: map[[2]string]time.Time{},
+		bids: map[string][]domain.Bid{},
 	}
 }
 
@@ -104,6 +106,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MinPrice > 0 && it.Price < f.MinPrice:
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.OnSale && it.Status != domain.ItemOnSale:
+		case f.OnSale && it.Auction != nil && !f.Now.Before(it.Auction.EndsAt):
 		case f.HideSold && it.Status == domain.ItemSold:
 		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:
@@ -133,9 +136,26 @@ func summarize(it domain.Item) domain.ItemSummary {
 	if thumb == "" && len(it.Images) > 0 {
 		thumb = it.Images[0]
 	}
-	return domain.ItemSummary{ID: it.ID, Title: it.Title, Price: it.Price, Status: it.Status,
+	sum := domain.ItemSummary{ID: it.ID, Title: it.Title, Price: it.Price, Status: it.Status,
 		Thumbnail: thumb, LikeCount: it.LikeCount, CreatedAt: it.CreatedAt, CategoryID: it.CategoryID,
 		Condition: it.Condition, Payer: it.Payer}
+	if a := it.Auction; a != nil {
+		ends := a.EndsAt
+		sum.Auction, sum.EndsAt, sum.BidCount = true, &ends, a.BidCount
+	}
+	return sum
+}
+
+// copyAuction は保存している状態を呼び出し側と共有しないよう、オークションの中身を複製する。
+func copyAuction(it *domain.Item) {
+	if it.Auction != nil {
+		a := *it.Auction
+		if a.ClosedAt != nil {
+			c := *a.ClosedAt
+			a.ClosedAt = &c
+		}
+		it.Auction = &a
+	}
 }
 
 func (s *Store) GetItem(_ context.Context, id string) (domain.Item, error) {
@@ -146,6 +166,7 @@ func (s *Store) GetItem(_ context.Context, id string) (domain.Item, error) {
 		return domain.Item{}, domain.ErrNotFound
 	}
 	it.Images = append(make([]string, 0, len(it.Images)), it.Images...) // 0枚でも JSON は null でなく []
+	copyAuction(&it)
 	return it, nil
 }
 
@@ -156,6 +177,7 @@ func (s *Store) CreateItem(_ context.Context, it domain.Item) error {
 		return domain.ErrNotFound
 	}
 	it.Images = append([]string(nil), it.Images...)
+	copyAuction(&it)
 	s.items[it.ID] = it
 	return nil
 }
@@ -172,6 +194,17 @@ func (s *Store) Purchase(_ context.Context, tx domain.Transaction) (domain.Trans
 	}
 	if it.Status != domain.ItemOnSale || s.txByItem[it.ID] != "" && s.txs[s.txByItem[it.ID]].Status != domain.TxCanceled {
 		return domain.Transaction{}, domain.ErrConflict
+	}
+	if a := it.Auction; a != nil {
+		switch {
+		case tx.CreatedAt.Before(a.EndsAt):
+			return domain.Transaction{}, domain.ErrConflict // まだ入札を受け付けている
+		case a.TopBidderID != tx.BuyerID:
+			return domain.Transaction{}, domain.ErrForbidden // 落札者だけが買える
+		}
+	}
+	if tx.ExpectedPrice != 0 && tx.ExpectedPrice != it.Price {
+		return domain.Transaction{}, domain.ErrPriceChanged
 	}
 	tx.SellerID, tx.Price, tx.ShippingMethod = it.SellerID, it.Price, it.Method
 	if tx.Address != nil {
@@ -413,11 +446,12 @@ func (s *Store) UpdateItem(_ context.Context, it domain.Item) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, ok := s.items[it.ID]
-	if !ok || cur.SellerID != it.SellerID || cur.Status != domain.ItemOnSale {
+	if !ok || cur.SellerID != it.SellerID || cur.Status != domain.ItemOnSale || cur.Auction != nil && cur.Auction.BidCount > 0 {
 		return domain.ErrConflict
 	}
 	it.Status, it.CreatedAt, it.LikeCount = cur.Status, cur.CreatedAt, cur.LikeCount
 	it.Images = append([]string(nil), it.Images...)
+	copyAuction(&it)
 	s.items[it.ID] = it
 	return nil
 }
@@ -426,7 +460,7 @@ func (s *Store) HideItem(_ context.Context, id, sellerID string, at time.Time) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	it, ok := s.items[id]
-	if !ok || it.SellerID != sellerID || it.Status != domain.ItemOnSale {
+	if !ok || it.SellerID != sellerID || it.Status != domain.ItemOnSale || it.Auction != nil && it.Auction.BidCount > 0 {
 		return domain.ErrConflict
 	}
 	it.Status, it.UpdatedAt = domain.ItemHidden, at
