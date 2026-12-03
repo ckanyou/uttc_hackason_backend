@@ -94,6 +94,7 @@ func TestItemsSharingTagsMySQL(t *testing.T) {
 	seller, viewer := user(t, s), user(t, s)
 	uniq := "sh" + domain.NewID()[16:]
 	tag := func(it domain.Item, labels ...string) {
+		it.UpdatedAt = it.UpdatedAt.Add(time.Microsecond)
 		it.TagRows = []domain.ItemTag{}
 		for _, l := range labels {
 			it.TagRows = append(it.TagRows, domain.ItemTag{Label: l, Norm: domain.NormalizeTag(l), Keys: domain.TagKeys(l)})
