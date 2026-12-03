@@ -66,6 +66,9 @@ type Store interface {
 	SaveTagAliases(ctx context.Context, m map[string][]string, at time.Time) error
 	// PopularTags は販売中の商品に多く付いているタグ。prefix（正規化形）があれば、それで始まるものだけ。
 	PopularTags(ctx context.Context, prefix string, limit int) ([]domain.TagCount, error)
+	// ItemsSharingTags は、keys（タグの検索用の鍵）を多く共有する商品を、共有する数の多い順に返す。
+	// f の OnSale・ExcludeSellerID・ExcludeBlockedBy・Now・Limit を使う。excludeID の商品は除く。
+	ItemsSharingTags(ctx context.Context, keys []string, excludeID string, f ItemFilter) ([]domain.SharedTagItem, error)
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
 	// 出品中でなければ domain.ErrConflict、自分の商品なら domain.ErrForbidden。

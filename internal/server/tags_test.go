@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -89,5 +90,28 @@ func TestTagsHTTP(t *testing.T) {
 		"images": []string{"https://img.test/a.webp"}, "tags": []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
 	}, nil); resp.StatusCode != 400 {
 		t.Fatalf("11個は多すぎ: %d", resp.StatusCode)
+	}
+}
+
+func TestSimilarHTTP(t *testing.T) {
+	srv := newTagServer(t)
+	register(t, srv, "dev:seller")
+	mk := func(title string, tags ...string) string {
+		resp, b := do(t, srv, "POST", "/api/v1/items", "dev:seller", map[string]any{
+			"categoryId": catID, "title": title, "price": 1000, "condition": "good",
+			"images": []string{"https://img.test/a.webp"}, "tags": tags,
+		}, nil)
+		if resp.StatusCode != 201 {
+			t.Fatalf("create: %d %s", resp.StatusCode, b)
+		}
+		var it domain.Item
+		_ = json.Unmarshal(b, &it)
+		return it.ID
+	}
+	a := mk("本A", "ドラえもん")
+	mk("本B", "どらえもん")
+	resp, b := do(t, srv, "GET", "/api/v1/items/"+a+"/similar", "", nil, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"title":"本B"`) || !strings.Contains(string(b), `"reason":"tag"`) || strings.Contains(string(b), `"title":"本A"`) {
+		t.Fatalf("similar: %d %s", resp.StatusCode, b)
 	}
 }

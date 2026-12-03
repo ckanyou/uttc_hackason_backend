@@ -230,3 +230,9 @@ type TagSuggestion struct {
 	Label   string   `json:"label"`
 	Aliases []string `json:"aliases,omitempty"`
 }
+
+// SharedTagItem は、ある商品とタグを共有する商品と、共有する鍵の数。
+type SharedTagItem struct {
+	ItemSummary
+	Shared int
+}
