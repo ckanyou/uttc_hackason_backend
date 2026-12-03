@@ -20,11 +20,16 @@ var validPayments = map[PaymentMethod]bool{PayCard: true, PayConvenience: true, 
 type PurchaseInput struct {
 	PaymentMethod PaymentMethod   `json:"paymentMethod"`
 	Address       ShippingAddress `json:"shippingAddress"`
+	// ExpectedPrice は購入画面に出ていた価格。0 でなければ、その価格のときだけ買える（途中で値上げされたら止める）
+	ExpectedPrice int `json:"expectedPrice"`
 }
 
 func (in *PurchaseInput) Validate() error {
 	if !validPayments[in.PaymentMethod] {
 		return invalid("paymentMethod", "支払方法を選んでください")
+	}
+	if in.ExpectedPrice < 0 {
+		return invalid("expectedPrice", "価格が不正です")
 	}
 	return in.Address.Validate()
 }

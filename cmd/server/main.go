@@ -167,9 +167,12 @@ func run(log *slog.Logger) error {
 		log.Error("ml models", "err", err)
 		os.Exit(1)
 	}
+	svc := usecase.NewService(store, isOwnImage)
+	// 終わったオークションを30秒ごとに締める（落札のお知らせ）。商品ページを開いたときにも締める
+	go svc.RunAuctionCloser(ctx, 30*time.Second, log)
 	h := server.Handler(ctx, server.Options{
 		ML:             models,
-		Service:        usecase.NewService(store, isOwnImage),
+		Service:        svc,
 		Verifier:       verifier,
 		Logger:         log,
 		AllowedOrigins: cfg.allowedOrigins,

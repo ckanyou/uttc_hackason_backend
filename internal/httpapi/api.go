@@ -63,6 +63,8 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("PATCH /api/v1/items/{id}", write(a.updateItem))
 	mux.Handle("DELETE /api/v1/items/{id}", write(a.hideItem))
 	mux.Handle("POST /api/v1/items/{id}/purchase", write(a.purchase))
+	mux.HandleFunc("GET /api/v1/items/{id}/bids", a.listBids)
+	mux.Handle("POST /api/v1/items/{id}/bids", write(a.placeBid))
 
 	// いいね・コメント・お知らせ
 	mux.HandleFunc("GET /api/v1/items/{id}/like", a.getLike)

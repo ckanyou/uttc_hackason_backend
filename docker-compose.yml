@@ -10,6 +10,12 @@ services:
     volumes:
       - ./db/migrations/000001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
       - ./db/migrations/000002_dm.up.sql:/docker-entrypoint-initdb.d/002_dm.sql:ro
+      - ./db/migrations/000003_purchase_details.up.sql:/docker-entrypoint-initdb.d/003_purchase_details.sql:ro
+      - ./db/migrations/000004_review_comments.up.sql:/docker-entrypoint-initdb.d/004_review_comments.sql:ro
+      - ./db/migrations/000005_shipping.up.sql:/docker-entrypoint-initdb.d/005_shipping.sql:ro
+      - ./db/migrations/000006_reports_blocks.up.sql:/docker-entrypoint-initdb.d/006_reports_blocks.sql:ro
+      - ./db/migrations/000007_follows.up.sql:/docker-entrypoint-initdb.d/007_follows.sql:ro
+      - ./db/migrations/000008_auctions.up.sql:/docker-entrypoint-initdb.d/008_auctions.sql:ro
       - db-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]

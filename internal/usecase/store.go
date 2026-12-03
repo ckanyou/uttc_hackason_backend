@@ -23,8 +23,10 @@ type ItemFilter struct {
 	HideSold bool
 	// ExcludeBlockedBy はその人がブロックした出品者の商品を除く（「さがす」とおすすめ用）
 	ExcludeBlockedBy string
-	Limit            int
-	Cursor           *Cursor
+	// Now は「販売中だけ」のときに、終わったオークションを除くための現在時刻（usecase が埋める）
+	Now    time.Time
+	Limit  int
+	Cursor *Cursor
 }
 
 // Cursor は (created_at, id) の組で次ページの開始位置を表す。OFFSET を使わないので深いページでも遅くならない。
@@ -58,7 +60,18 @@ type Store interface {
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
 	// 出品中でなければ domain.ErrConflict、自分の商品なら domain.ErrForbidden。
+	// tx.ExpectedPrice が 0 でなく、ロックした時点の価格と違えば domain.ErrPriceChanged。
+	// オークションは、終わっていて（tx.CreatedAt が終了時刻以降）、買う人が最高入札者のときだけ落札価格で買える。
 	Purchase(ctx context.Context, tx domain.Transaction) (domain.Transaction, error)
+
+	// PlaceBid は商品行をロックして入札を確かめて記録し、現在の価格・件数・最高入札者・終了時刻を更新する。
+	// 同時の入札は1件ずつ順に処理される。終わっていれば domain.ErrAuctionEnded、低すぎれば ValidationError。
+	PlaceBid(ctx context.Context, b domain.Bid, now time.Time) (domain.BidResult, error)
+	// ListBids は入札を高い順に返す（入札者のニックネームつき。表示のときに伏せる）。
+	ListBids(ctx context.Context, itemID string, limit int) ([]domain.Bid, error)
+	// CloseEndedAuctions は終了時刻を過ぎて、まだ締めていないオークションを締めて返す。
+	// 1件は1回だけ返る（複数のサーバーが同時に呼んでも、知らせが二重にならない）。
+	CloseEndedAuctions(ctx context.Context, now time.Time, limit int) ([]domain.ClosedAuction, error)
 	// LastShippingAddress はその人が最後に使った配送先（購入画面に最初から入れておく）。無ければ ErrNotFound
 	LastShippingAddress(ctx context.Context, buyerID string) (domain.ShippingAddress, error)
 	GetTransaction(ctx context.Context, id string) (domain.Transaction, error)

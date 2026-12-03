@@ -56,7 +56,10 @@ type Item struct {
 	Shipping
 	Images []string `json:"images"`
 	// Thumbnail は一覧用の小さい画像（1枚目を長辺480pxに縮めたもの）。無ければ一覧は1枚目をそのまま使う
-	Thumbnail string    `json:"thumbnail,omitempty"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+	// SaleType は売り方。オークションのときは Auction に状態が入り、Price は現在の価格
+	SaleType  SaleType  `json:"saleType"`
+	Auction   *Auction  `json:"auction,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -70,6 +73,10 @@ type ItemSummary struct {
 	Thumbnail string     `json:"thumbnail"`
 	LikeCount int        `json:"likeCount"`
 	CreatedAt time.Time  `json:"createdAt"`
+	// オークションのときだけ入る（定額の商品では JSON に出さない）
+	Auction  bool       `json:"auction,omitempty"`
+	EndsAt   *time.Time `json:"endsAt,omitempty"`
+	BidCount int        `json:"bidCount,omitempty"`
 	// CategoryID・Condition・Payer はおすすめの計算に使う（一覧の JSON には出さない。通信量を増やさない）
 	CategoryID string        `json:"-"`
 	Condition  Condition     `json:"-"`
@@ -89,6 +96,9 @@ type NewItemInput struct {
 	Shipping
 	// Thumbnail は任意。1枚目の画像を一覧用に縮めたもの（自分たちのストレージの URL だけ）
 	Thumbnail string `json:"thumbnail"`
+	// SaleType は売り方（空なら定額）。オークションでは Price が開始価格、AuctionMinutes が期間
+	SaleType       SaleType `json:"saleType"`
+	AuctionMinutes int      `json:"auctionMinutes"`
 }
 
 var validCampus = map[string]bool{"": true, "komaba": true, "hongo": true, "kashiwa": true}
@@ -110,6 +120,16 @@ func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
 	}
 	if in.Price < MinPrice || in.Price > MaxPrice {
 		return invalid("price", "300〜9,999,999円で入力してください")
+	}
+	switch in.SaleType {
+	case "", SaleFixed:
+		in.SaleType, in.AuctionMinutes = SaleFixed, 0
+	case SaleAuction:
+		if !AuctionMinutes[in.AuctionMinutes] {
+			return invalid("auctionMinutes", "オークションの期間を選んでください")
+		}
+	default:
+		return invalid("saleType", "売り方が不正です")
 	}
 	if !validConditions[in.Condition] {
 		return invalid("condition", "商品の状態が不正です")

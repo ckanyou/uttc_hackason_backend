@@ -45,6 +45,8 @@ type Transaction struct {
 	DeliveryPlace string    `json:"deliveryPlace,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+	// ExpectedPrice は購入画面に出ていた価格（保存しない。ストアが商品行をロックしたうえで照らし合わせる）
+	ExpectedPrice int `json:"-"`
 }
 
 // ForViewer は見る人に合わせて配送先を隠す。匿名配送では出品者に購入者の氏名・住所を見せない。

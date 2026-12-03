@@ -97,6 +97,10 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, r, http.StatusForbidden, errorBody{Error: "forbidden"}, private)
 	case errors.Is(err, domain.ErrNotFound):
 		writeJSON(w, r, http.StatusNotFound, errorBody{Error: "not found"}, private)
+	case errors.Is(err, domain.ErrAuctionEnded):
+		writeJSON(w, r, http.StatusConflict, errorBody{Error: "auction_ended"}, private)
+	case errors.Is(err, domain.ErrPriceChanged):
+		writeJSON(w, r, http.StatusConflict, errorBody{Error: "price_changed"}, private)
 	case errors.Is(err, domain.ErrConflict):
 		writeJSON(w, r, http.StatusConflict, errorBody{Error: "conflict"}, private)
 	case errors.Is(err, context.DeadlineExceeded):

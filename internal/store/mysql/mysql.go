@@ -116,7 +116,8 @@ func insertImages(ctx context.Context, tx *sql.Tx, it domain.Item) error {
 }
 
 const (
-	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition, i.shipping_payer
+	listItemsHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition, i.shipping_payer,
+i.sale_type, i.auction_ends_at, i.bid_count
 FROM items i
 LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
@@ -132,10 +133,12 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 	if f.HideSold {
 		where = []string{"i.status IN ('on_sale', 'trading')"}
 	}
-	if f.OnSale {
-		where = []string{"i.status = 'on_sale'"}
-	}
 	args := []any{}
+	if f.OnSale {
+		// 終わったオークションは、もう買えない（落札者の手続き待ち）ので「販売中」に出さない
+		where = []string{"i.status = 'on_sale'", "(i.sale_type = 'fixed' OR i.auction_ends_at > ?)"}
+		args = append(args, f.Now)
+	}
 	// 日本語の検索: 全文索引は ngram（2文字ずつ）で作ってある。
 	// - 2文字以上の語は BOOLEAN MODE の「+"語"」（その並びをすべて含む）にする。自然言語モードだと
 	//   「線形代数」が「線形・形代・代数」のどれかを含めば一致してしまい、関係ない商品まで出る
@@ -198,8 +201,17 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 	out := make([]domain.ItemSummary, 0, f.Limit)
 	for rows.Next() {
 		var it domain.ItemSummary
-		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID, &it.Condition, &it.Payer); err != nil {
+		var sale domain.SaleType
+		var ends sql.NullTime
+		if err := rows.Scan(&it.ID, &it.Title, &it.Price, &it.Status, &it.Thumbnail, &it.LikeCount, &it.CreatedAt, &it.CategoryID, &it.Condition, &it.Payer,
+			&sale, &ends, &it.BidCount); err != nil {
 			return nil, err
+		}
+		if sale == domain.SaleAuction && ends.Valid {
+			t := ends.Time
+			it.Auction, it.EndsAt = true, &t
+		} else {
+			it.BidCount = 0
 		}
 		out = append(out, it)
 	}
@@ -208,13 +220,17 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 
 func (s *Store) GetItem(ctx context.Context, id string) (domain.Item, error) {
 	var it domain.Item
+	var au auctionCols
 	err := s.db.QueryRowContext(ctx, `SELECT id, seller_id, category_id, title, description, price, item_condition, status,
-campus, course_code, like_count, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at FROM items WHERE id = ?`, id).
+campus, course_code, like_count, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at,
+sale_type, start_price, auction_ends_at, auction_closed_at, bid_count, top_bidder_id FROM items WHERE id = ?`, id).
 		Scan(&it.ID, &it.SellerID, &it.CategoryID, &it.Title, &it.Description, &it.Price, &it.Condition, &it.Status,
-			&it.Campus, &it.CourseCode, &it.LikeCount, &it.Payer, &it.Method, &it.From, &it.Days, &it.CreatedAt, &it.UpdatedAt)
+			&it.Campus, &it.CourseCode, &it.LikeCount, &it.Payer, &it.Method, &it.From, &it.Days, &it.CreatedAt, &it.UpdatedAt,
+			&it.SaleType, &au.start, &au.ends, &au.closed, &au.count, &au.top)
 	if err != nil {
 		return domain.Item{}, notFound(err)
 	}
+	it.Auction = au.toDomain(it.SaleType)
 	rows, err := s.db.QueryContext(ctx, `SELECT position, url FROM item_images WHERE item_id = ? ORDER BY position`, id)
 	if err != nil {
 		return domain.Item{}, err
@@ -238,11 +254,12 @@ campus, course_code, like_count, shipping_payer, shipping_method, ship_from, shi
 
 func (s *Store) CreateItem(ctx context.Context, it domain.Item) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		start, ends := auctionArgs(it)
 		_, err := tx.ExecContext(ctx, `INSERT INTO items (id, seller_id, category_id, title, description, price, item_condition,
-status, campus, course_code, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+status, campus, course_code, shipping_payer, shipping_method, ship_from, ship_days, created_at, updated_at, sale_type, start_price, auction_ends_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.ID, it.SellerID, it.CategoryID, it.Title, it.Description, it.Price, it.Condition,
-			it.Status, it.Campus, it.CourseCode, it.Payer, it.Method, it.From, it.Days, it.CreatedAt, it.UpdatedAt)
+			it.Status, it.Campus, it.CourseCode, it.Payer, it.Method, it.From, it.Days, it.CreatedAt, it.UpdatedAt, saleType(it), start, ends)
 		if err != nil {
 			return err
 		}
@@ -252,11 +269,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 func (s *Store) UpdateItem(ctx context.Context, it domain.Item) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		// 出品中・本人のときだけ。購入と同時に押されても、どちらか一方だけが通る（購入は FOR UPDATE で行をロックする）
+		// 出品中・本人・入札なしのときだけ。購入や入札と同時に押されても、どちらか一方だけが通る
+		// （購入と入札は FOR UPDATE で行をロックし、この UPDATE も同じ行のロックを取るので、順に処理される）
+		start, ends := auctionArgs(it)
 		res, err := tx.ExecContext(ctx, `UPDATE items SET category_id = ?, title = ?, description = ?, price = ?, item_condition = ?,
-shipping_payer = ?, shipping_method = ?, ship_from = ?, ship_days = ?, updated_at = ?
-WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
-			it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Payer, it.Method, it.From, it.Days, it.UpdatedAt, it.ID, it.SellerID)
+shipping_payer = ?, shipping_method = ?, ship_from = ?, ship_days = ?, updated_at = ?,
+sale_type = ?, start_price = ?, auction_ends_at = ?, auction_closed_at = NULL
+WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND bid_count = 0`,
+			it.CategoryID, it.Title, it.Description, it.Price, it.Condition, it.Payer, it.Method, it.From, it.Days, it.UpdatedAt,
+			saleType(it), start, ends, it.ID, it.SellerID)
 		if err != nil {
 			return err
 		}
@@ -271,7 +292,7 @@ WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
 }
 
 func (s *Store) HideItem(ctx context.Context, id, sellerID string, at time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE items SET status = 'hidden', updated_at = ? WHERE id = ? AND seller_id = ? AND status = 'on_sale'`,
+	res, err := s.db.ExecContext(ctx, `UPDATE items SET status = 'hidden', updated_at = ? WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND bid_count = 0`,
 		at, id, sellerID)
 	if err != nil {
 		return err
@@ -287,9 +308,13 @@ func (s *Store) HideItem(ctx context.Context, id, sellerID string, at time.Time)
 func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Transaction, error) {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var status domain.ItemStatus
-		// FOR UPDATE で商品行をロックし、同時購入を直列化する。
-		err := tx.QueryRowContext(ctx, `SELECT seller_id, price, status, shipping_method FROM items WHERE id = ? FOR UPDATE`, t.ItemID).
-			Scan(&t.SellerID, &t.Price, &status, &t.ShippingMethod)
+		var sale domain.SaleType
+		var ends sql.NullTime
+		var top sql.NullString
+		// FOR UPDATE で商品行をロックし、同時購入（と、同時の編集・入札）を直列化する。
+		err := tx.QueryRowContext(ctx, `SELECT seller_id, price, status, shipping_method, sale_type, auction_ends_at, top_bidder_id
+FROM items WHERE id = ? FOR UPDATE`, t.ItemID).
+			Scan(&t.SellerID, &t.Price, &status, &t.ShippingMethod, &sale, &ends, &top)
 		if err != nil {
 			return notFound(err)
 		}
@@ -300,6 +325,12 @@ func (s *Store) Purchase(ctx context.Context, t domain.Transaction) (domain.Tran
 			return domain.ErrForbidden
 		case status != domain.ItemOnSale:
 			return domain.ErrConflict
+		case sale == domain.SaleAuction && ends.Valid && t.CreatedAt.Before(ends.Time):
+			return domain.ErrConflict // まだ入札を受け付けている
+		case sale == domain.SaleAuction && top.String != t.BuyerID:
+			return domain.ErrForbidden // 落札者だけが買える
+		case t.ExpectedPrice != 0 && t.ExpectedPrice != t.Price:
+			return domain.ErrPriceChanged // 見ていた価格と違う額では買わせない
 		}
 		var a domain.ShippingAddress
 		if t.Address != nil {
