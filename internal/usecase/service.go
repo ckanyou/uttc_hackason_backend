@@ -27,6 +27,8 @@ type Service struct {
 
 	// onMessage は DM が保存されたあとに呼ぶ（WebSocket で相手にすぐ届けるため。nil なら何もしない）
 	onMessage func(domain.Message)
+	// aliasAI はタグの言い換えを AI に尋ねる（nil なら尋ねない）
+	aliasAI AliasFunc
 }
 
 // OnMessage は DM が保存されたときの通知先を登録する（配信の仕組みは外側が持ち、ここは知らない）。
@@ -160,6 +162,7 @@ func (s *Service) ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSum
 		}
 	}
 	f.Now = s.now().UTC()
+	f.Tag = domain.NormalizeTag(f.Tag)
 	items, err := s.store.ListItems(ctx, f)
 	if err != nil {
 		return nil, err
@@ -204,6 +207,8 @@ func (s *Service) CreateItem(ctx context.Context, seller domain.User, in domain.
 		Shipping: in.Shipping, Images: in.Images, Thumbnail: in.Thumbnail, CreatedAt: now, UpdatedAt: now,
 	}
 	applySaleType(&it, in, now)
+	it.TagRows = s.tagRows(ctx, in.Tags)
+	it.Tags = tagLabels(it.TagRows)
 	if err := s.store.CreateItem(ctx, it); err != nil {
 		return domain.Item{}, err
 	}
@@ -234,6 +239,11 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 		in.CategoryID, in.Title, in.Description, in.Price, in.Condition, in.Images, in.Thumbnail, in.Shipping
 	it.UpdatedAt = now
 	applySaleType(&it, in, now)
+	it.TagRows = nil // 省略なら今のタグのまま
+	if in.Tags != nil {
+		it.TagRows = s.tagRows(ctx, in.Tags)
+		it.Tags = tagLabels(it.TagRows)
+	}
 	if err := s.store.UpdateItem(ctx, it); err != nil {
 		return domain.Item{}, err
 	}
@@ -409,4 +419,12 @@ func (s *Service) Comment(ctx context.Context, user domain.User, id string, in d
 	}
 	s.notify(ctx, reviewee, user, n)
 	return r, nil
+}
+
+func tagLabels(rows []domain.ItemTag) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.Label
+	}
+	return out
 }

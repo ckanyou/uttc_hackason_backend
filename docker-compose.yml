@@ -16,6 +16,7 @@ services:
       - ./db/migrations/000006_reports_blocks.up.sql:/docker-entrypoint-initdb.d/006_reports_blocks.sql:ro
       - ./db/migrations/000007_follows.up.sql:/docker-entrypoint-initdb.d/007_follows.sql:ro
       - ./db/migrations/000008_auctions.up.sql:/docker-entrypoint-initdb.d/008_auctions.sql:ro
+      - ./db/migrations/000009_tags.up.sql:/docker-entrypoint-initdb.d/009_tags.sql:ro
       - db-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]

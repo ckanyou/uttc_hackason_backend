@@ -23,6 +23,8 @@ type ItemFilter struct {
 	HideSold bool
 	// ExcludeBlockedBy はその人がブロックした出品者の商品を除く（「さがす」とおすすめ用）
 	ExcludeBlockedBy string
+	// Tag は正規化したタグ（domain.NormalizeTag）。そのタグか別名を持つ商品だけ
+	Tag string
 	// Now は「販売中だけ」のときに、終わったオークションを除くための現在時刻（usecase が埋める）
 	Now    time.Time
 	Limit  int
@@ -53,10 +55,17 @@ type Store interface {
 	ListItems(ctx context.Context, f ItemFilter) ([]domain.ItemSummary, error)
 	GetItem(ctx context.Context, id string) (domain.Item, error)
 	CreateItem(ctx context.Context, it domain.Item) error
+	// CreateItem・UpdateItem は it.TagRows も同じトランザクションで保存する（UpdateItem で TagRows が nil なら今のタグのまま）。
 	// UpdateItem は出品中で、出品者が本人のときだけ更新する（画像は入れ替え）。条件に合わなければ domain.ErrConflict。
 	UpdateItem(ctx context.Context, it domain.Item) error
 	// HideItem は出品中で本人のときだけ取り下げる（status を hidden に。取引の記録は残す）。
 	HideItem(ctx context.Context, id, sellerID string, at time.Time) error
+	// TagAliases は、覚えてあるタグの言い換え（正規化形 → 別名）。無いものは返さない。
+	TagAliases(ctx context.Context, norms []string) (map[string][]string, error)
+	// SaveTagAliases は AI から得た言い換えを覚える（次からは AI を呼ばずに済む。ほかの出品者も使う）。
+	SaveTagAliases(ctx context.Context, m map[string][]string, at time.Time) error
+	// PopularTags は販売中の商品に多く付いているタグ。prefix（正規化形）があれば、それで始まるものだけ。
+	PopularTags(ctx context.Context, prefix string, limit int) ([]domain.TagCount, error)
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
 	// 出品中でなければ domain.ErrConflict、自分の商品なら domain.ErrForbidden。

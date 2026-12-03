@@ -38,6 +38,8 @@ type AIDeps struct {
 	// Negotiator は値下げ交渉の補助（nil なら 503）。MarketCache は商品ごとの相場を覚える場所（検索の回数と待ち時間を減らす）
 	Negotiator  ai.Negotiator
 	MarketCache *cache.TTL[string, ai.MarketPrice]
+	// Tagger はタグの提案と言い換え（nil なら 503）
+	Tagger ai.Tagger
 }
 
 var conditionLabels = map[domain.Condition]string{

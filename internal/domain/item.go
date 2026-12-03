@@ -58,8 +58,11 @@ type Item struct {
 	// Thumbnail は一覧用の小さい画像（1枚目を長辺480pxに縮めたもの）。無ければ一覧は1枚目をそのまま使う
 	Thumbnail string `json:"thumbnail,omitempty"`
 	// SaleType は売り方。オークションのときは Auction に状態が入り、Price は現在の価格
-	SaleType  SaleType  `json:"saleType"`
-	Auction   *Auction  `json:"auction,omitempty"`
+	SaleType SaleType `json:"saleType"`
+	Auction  *Auction `json:"auction,omitempty"`
+	// Tags は表示用のタグ。TagRows は保存するときの形（検索用の鍵つき。JSON には出さない）
+	Tags      []string  `json:"tags"`
+	TagRows   []ItemTag `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -99,6 +102,8 @@ type NewItemInput struct {
 	// SaleType は売り方（空なら定額）。オークションでは Price が開始価格、AuctionMinutes が期間
 	SaleType       SaleType `json:"saleType"`
 	AuctionMinutes int      `json:"auctionMinutes"`
+	// Tags は出品者が付けるタグ（最大10個）。編集で省略（null）なら今のタグのまま
+	Tags []string `json:"tags"`
 }
 
 var validCampus = map[string]bool{"": true, "komaba": true, "hongo": true, "kashiwa": true}
@@ -130,6 +135,13 @@ func (in *NewItemInput) Validate(isOwnImage ImageURLChecker) error {
 		}
 	default:
 		return invalid("saleType", "売り方が不正です")
+	}
+	if in.Tags != nil {
+		tags, err := ValidateTags(in.Tags)
+		if err != nil {
+			return err
+		}
+		in.Tags = tags
 	}
 	if !validConditions[in.Condition] {
 		return invalid("condition", "商品の状態が不正です")

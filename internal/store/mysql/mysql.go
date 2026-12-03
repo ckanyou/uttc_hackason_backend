@@ -140,22 +140,38 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 		args = append(args, f.Now)
 	}
 	// 日本語の検索: 全文索引は ngram（2文字ずつ）で作ってある。
-	// - 2文字以上の語は BOOLEAN MODE の「+"語"」（その並びをすべて含む）にする。自然言語モードだと
+	// - 2文字以上の語は BOOLEAN MODE の「+"語"」（その並びを含む）にする。自然言語モードだと
 	//   「線形代数」が「線形・形代・代数」のどれかを含めば一致してしまい、関係ない商品まで出る
 	// - 1文字の語は ngram の索引に無いので、商品名の LIKE で探す
-	var phrases []string
+	// タグ: 本文に無くても、タグ（別名を含む・表記ゆれをそろえた形）に一致すれば見つける。
+	//   語ごとに「本文に含む OR タグの鍵に一致（2文字以上は前方一致）」で、語どうしは AND
+	const tagKey = "EXISTS (SELECT 1 FROM item_tag_keys k WHERE k.item_id = i.id AND k.norm LIKE ?)"
 	for _, t := range usecase.SearchTerms(f.Query) {
-		if utf8.RuneCountInString(t) >= 2 {
+		long := utf8.RuneCountInString(t) >= 2
+		var text string
+		if long {
 			// 語の中の " は検索式を壊すので除く。値はプレースホルダで渡すので SQL には混ざらない
-			phrases = append(phrases, `+"`+strings.ReplaceAll(t, `"`, "")+`"`)
+			text = "MATCH(i.title, i.description) AGAINST (? IN BOOLEAN MODE)"
+			args = append(args, `+"`+strings.ReplaceAll(t, `"`, "")+`"`)
 		} else {
-			where = append(where, "i.title LIKE ?")
+			text = "i.title LIKE ?"
 			args = append(args, "%"+likeEscape(t)+"%")
 		}
+		n := domain.NormalizeTag(t)
+		if n == "" { // 記号だけの語はタグと比べない（空の前方一致は全件になる）
+			where = append(where, text)
+			continue
+		}
+		key := likeEscape(n)
+		if long {
+			key += "%"
+		}
+		where = append(where, "("+text+" OR "+tagKey+")")
+		args = append(args, key)
 	}
-	if len(phrases) > 0 {
-		where = append(where, "MATCH(i.title, i.description) AGAINST (? IN BOOLEAN MODE)")
-		args = append(args, strings.Join(phrases, " "))
+	if f.Tag != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM item_tag_keys k WHERE k.item_id = i.id AND k.norm = ?)")
+		args = append(args, f.Tag)
 	}
 	if f.SellerID != "" {
 		where = append(where, "i.seller_id = ?")
@@ -249,7 +265,15 @@ sale_type, start_price, auction_ends_at, auction_closed_at, bid_count, top_bidde
 			it.Images = append(it.Images, u)
 		}
 	}
-	return it, rows.Err()
+	if err := rows.Err(); err != nil {
+		return domain.Item{}, err
+	}
+	tags, err := s.readTags(ctx, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	it.Tags = tags
+	return it, nil
 }
 
 func (s *Store) CreateItem(ctx context.Context, it domain.Item) error {
@@ -261,6 +285,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.ID, it.SellerID, it.CategoryID, it.Title, it.Description, it.Price, it.Condition,
 			it.Status, it.Campus, it.CourseCode, it.Payer, it.Method, it.From, it.Days, it.CreatedAt, it.UpdatedAt, saleType(it), start, ends)
 		if err != nil {
+			return err
+		}
+		if err := writeTags(ctx, tx, it.ID, it.TagRows); err != nil {
 			return err
 		}
 		return insertImages(ctx, tx, it)
@@ -285,6 +312,9 @@ WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND bid_count = 0`,
 			return domain.ErrConflict
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM item_images WHERE item_id = ?`, it.ID); err != nil {
+			return err
+		}
+		if err := writeTags(ctx, tx, it.ID, it.TagRows); err != nil {
 			return err
 		}
 		return insertImages(ctx, tx, it)
