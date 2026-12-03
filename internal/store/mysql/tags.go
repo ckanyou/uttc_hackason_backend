@@ -158,9 +158,20 @@ func (s *Store) ItemsSharingTags(ctx context.Context, keys []string, excludeID s
 	}
 	args = append(args, excludeID, f.Now, f.ExcludeSellerID, f.ExcludeBlockedBy, f.Limit)
 	// 連結するのはプレースホルダ（?）だけ。値はすべて args で渡す
-	q := `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition,
+	q := sharedHead + ph + sharedTail //nolint:gosec // プレースホルダ（?）のみ連結
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanShared(rows)
+}
+
+const sharedHead = `SELECT i.id, i.title, i.price, i.status, COALESCE(th.url, im.url, ''), i.like_count, i.created_at, i.category_id, i.item_condition,
 i.shipping_payer, i.sale_type, i.auction_ends_at, i.bid_count, s.shared
-FROM (SELECT item_id, COUNT(*) AS shared FROM item_tag_keys WHERE norm IN (` + ph + `) GROUP BY item_id) s
+FROM (SELECT item_id, COUNT(*) AS shared FROM item_tag_keys WHERE norm IN (`
+
+const sharedTail = `) GROUP BY item_id) s
 JOIN items i ON i.id = s.item_id
 LEFT JOIN item_images th ON th.item_id = i.id AND th.position = 255
 LEFT JOIN item_images im ON im.item_id = i.id AND im.position = 0
@@ -168,12 +179,9 @@ WHERE i.id <> ? AND i.status = 'on_sale' AND (i.sale_type = 'fixed' OR i.auction
   AND i.seller_id <> ?
   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ? AND b.blocked_id = i.seller_id)
 ORDER BY s.shared DESC, i.created_at DESC
-LIMIT ?` //nolint:gosec // プレースホルダのみ連結
-	rows, err := s.db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
+LIMIT ?`
+
+func scanShared(rows *sql.Rows) ([]domain.SharedTagItem, error) {
 	out := []domain.SharedTagItem{}
 	for rows.Next() {
 		var it domain.SharedTagItem
