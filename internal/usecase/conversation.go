@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 )
@@ -70,6 +71,10 @@ type ConversationView struct {
 	Conversation domain.Conversation `json:"conversation"`
 	Role         domain.Role         `json:"role"`
 	Messages     []domain.Message    `json:"messages"`
+	// PartnerReadAt は相手が最後に読んだ時刻（これ以前に自分が送ったメッセージは「既読」）
+	PartnerReadAt *time.Time `json:"partnerReadAt,omitempty"`
+	// Partner は相手のオンライン表示
+	Partner domain.Presence `json:"partner"`
 }
 
 // Messages は after より後のメッセージ（after が空なら最新分）を返し、相手からの新着があれば既読にする。
@@ -90,11 +95,23 @@ func (s *Service) Messages(ctx context.Context, u domain.User, id, after string,
 		return ConversationView{}, err
 	}
 	if c.UnreadFor(u.ID) {
-		if err := s.store.MarkRead(ctx, id, role, s.now()); err != nil {
+		now := s.now()
+		if err := s.store.MarkRead(ctx, id, role, now); err != nil {
 			return ConversationView{}, err
 		}
+		if s.onRead != nil {
+			s.onRead(id, u.ID, now)
+		}
 	}
-	return ConversationView{Conversation: c, Role: role, Messages: ms}, nil
+	v := ConversationView{Conversation: c, Role: role, Messages: ms, PartnerReadAt: c.SellerReadAt}
+	partner := c.SellerID
+	if role == domain.RoleSeller {
+		v.PartnerReadAt, partner = c.BuyerReadAt, c.BuyerID
+	}
+	if p, err := s.PresenceOf(ctx, partner); err == nil {
+		v.Partner = p
+	}
+	return v, nil
 }
 
 func (s *Service) SendMessage(ctx context.Context, u domain.User, id, body string) (domain.Message, error) {
@@ -155,4 +172,33 @@ func (s *Service) NegotiationContext(ctx context.Context, u domain.User, id stri
 		return NegotiationContext{}, err
 	}
 	return NegotiationContext{Conversation: c, Role: role, Item: it, Messages: ms}, nil
+}
+
+// AppMarket は「このアプリの相場」。商品名の先頭の語で似た商品（売れたものも含む）を探し、
+// 3件に満たなければ同じカテゴリの商品で代える。元の商品そのものは除く。
+func (s *Service) AppMarket(ctx context.Context, it domain.Item) domain.AppMarket {
+	pick := func(f ItemFilter) []domain.ItemSummary {
+		f.Limit = 30
+		items, err := s.store.ListItems(ctx, f)
+		if err != nil {
+			return nil
+		}
+		out := items[:0]
+		for _, x := range items {
+			if x.ID != it.ID {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	if terms := SearchTerms(it.Title); len(terms) > 0 {
+		q := terms[0]
+		if len(terms) > 1 {
+			q += " " + terms[1]
+		}
+		if items := pick(ItemFilter{Query: q, CategoryID: it.CategoryID}); len(items) >= 3 {
+			return domain.BuildAppMarket("similar", items)
+		}
+	}
+	return domain.BuildAppMarket("category", pick(ItemFilter{CategoryID: it.CategoryID}))
 }

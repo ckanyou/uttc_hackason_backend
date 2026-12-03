@@ -10,7 +10,6 @@ import (
 	"github.com/ckanyou/uttc_hackason_backend/internal/ai"
 	"github.com/ckanyou/uttc_hackason_backend/internal/auth"
 	"github.com/ckanyou/uttc_hackason_backend/internal/cache"
-	"github.com/ckanyou/uttc_hackason_backend/internal/domain"
 	"github.com/ckanyou/uttc_hackason_backend/internal/httpapi"
 	"github.com/ckanyou/uttc_hackason_backend/internal/middleware"
 	"github.com/ckanyou/uttc_hackason_backend/internal/ml"
@@ -67,7 +66,7 @@ func Handler(ctx context.Context, o Options) http.Handler {
 	api.SetSockets(&httpapi.SocketDeps{
 		Verifier: o.Verifier,
 		OriginOK: func(origin string) bool { return allowed[origin] }, // CORS と同じ許可リスト（Origin なしも断る）
-		Hub:      ws.NewHub[domain.Message](20),
+		Hub:      ws.NewHub[httpapi.ChatEvent](20),
 	})
 	limiters = append(limiters, api.PerfLimits())
 	go sweep(ctx, limiters...)

@@ -33,6 +33,7 @@ type Store struct {
 	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
 	follows    map[[2]string]time.Time          // {follower, followee} → フォローした時刻
 	aliases    map[string][]string              // タグの正規化形 → 言い換え
+	presence   map[string][2]time.Time          // ユーザー ID → {オンラインの期限, 最後に見えた時刻}
 }
 
 func New(categories []domain.Category) *Store {
@@ -645,4 +646,38 @@ func (s *Store) ItemsSharingTags(_ context.Context, keys []string, excludeID str
 		out = out[:f.Limit]
 	}
 	return out, nil
+}
+
+func (s *Store) TouchPresence(_ context.Context, userID string, seen, until time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if s.presence == nil {
+		s.presence = map[string][2]time.Time{}
+	}
+	s.presence[u.ID] = [2]time.Time{until, seen}
+	return nil
+}
+
+func (s *Store) SetOffline(_ context.Context, userID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.presence[userID]; ok && p[0].After(at) {
+		s.presence[userID] = [2]time.Time{at, at}
+	}
+	return nil
+}
+
+func (s *Store) Presence(_ context.Context, userID string) (*time.Time, *time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.presence[userID]
+	if !ok {
+		return nil, nil, nil
+	}
+	until, seen := p[0], p[1]
+	return &until, &seen, nil
 }

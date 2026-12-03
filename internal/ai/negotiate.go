@@ -36,7 +36,14 @@ type NegotiationInput struct {
 	DaysListed  int
 	Likes       int
 	Market      *MarketPrice // ほかのサイトの相場（調べられなければ nil）
+	App         AppPrices    // このアプリの相場（似た商品が少なければ Median が 0）
+	PlanSummary string       // 相談のときだけ: 画面に出している3つの案と成功率（サーバーが作った文）
 	Messages    []NegotiationMessage
+}
+
+// AppPrices はこのアプリの似た商品の価格の分布。
+type AppPrices struct {
+	Count, Sold, Low, Median, High int
 }
 
 // NegotiationAdvice は提案。Offer は会話の中で最後に示された希望額（無ければ 0）。
@@ -91,6 +98,11 @@ func BuildNegotiationText(in NegotiationInput) string {
 		}
 	} else {
 		b.WriteString("ほかのサイトの相場: 不明\n\n")
+	}
+	if a := in.App; a.Median > 0 {
+		fmt.Fprintf(&b, "このアプリの似た商品の価格: %d〜%d円（真ん中 %d円、%d件のうち売れた %d件）\n\n", a.Low, a.High, a.Median, a.Count, a.Sold)
+	} else {
+		b.WriteString("このアプリの似た商品: 少なくて相場にならない\n\n")
 	}
 	b.WriteString("<会話>\n")
 	msgs := in.Messages[max(0, len(in.Messages)-maxNegotiationMessages):]
