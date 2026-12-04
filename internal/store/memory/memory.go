@@ -95,11 +95,17 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		all = append(all, it)
 	}
 	sort.Slice(all, func(i, j int) bool {
+		if f.Auctions && all[i].Auction != nil && all[j].Auction != nil && !all[i].Auction.EndsAt.Equal(all[j].Auction.EndsAt) {
+			return all[i].Auction.EndsAt.Before(all[j].Auction.EndsAt) // 終わるのが早い順
+		}
 		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
 			return all[i].CreatedAt.After(all[j].CreatedAt)
 		}
 		return all[i].ID > all[j].ID
 	})
+	if f.Auctions {
+		f.Cursor = nil
+	}
 	out := []domain.ItemSummary{}
 	for _, it := range all {
 		switch {
@@ -110,6 +116,7 @@ func (s *Store) ListItems(_ context.Context, f usecase.ItemFilter) ([]domain.Ite
 		case f.MaxPrice > 0 && it.Price > f.MaxPrice:
 		case f.OnSale && it.Status != domain.ItemOnSale:
 		case f.OnSale && it.Auction != nil && !f.Now.Before(it.Auction.EndsAt):
+		case f.Auctions && (it.Auction == nil || it.Status != domain.ItemOnSale || !f.Now.Before(it.Auction.EndsAt)):
 		case f.HideSold && it.Status == domain.ItemSold:
 		case f.SellerID != "" && it.SellerID != f.SellerID:
 		case f.ExcludeSellerID != "" && it.SellerID == f.ExcludeSellerID:

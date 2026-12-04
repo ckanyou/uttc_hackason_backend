@@ -82,3 +82,25 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+func TestAuctionList(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	mk := func(title string, minutes int) {
+		body := map[string]any{"categoryId": catID, "title": title, "price": 1000, "condition": "good", "images": []string{"https://img.test/a.webp"}}
+		if minutes > 0 {
+			body["saleType"], body["auctionMinutes"] = "auction", minutes
+		}
+		if resp, b := do(t, srv, "POST", "/api/v1/items", "dev:seller", body, nil); resp.StatusCode != 201 {
+			t.Fatalf("%d %s", resp.StatusCode, b)
+		}
+	}
+	mk("長いオークション", 1440)
+	mk("定額の商品", 0)
+	mk("短いオークション", 10)
+	_, b := do(t, srv, "GET", "/api/v1/items?auction=1", "", nil, nil)
+	s := string(b)
+	if strings.Contains(s, "定額の商品") || strings.Index(s, "短いオークション") > strings.Index(s, "長いオークション") || strings.Contains(s, "nextCursor") {
+		t.Fatalf("開催中のオークションだけを終わるのが早い順に: %s", s)
+	}
+}

@@ -140,6 +140,9 @@ func TestNegotiationPlanWithoutAI(t *testing.T) {
 	if resp.StatusCode != 200 || got.AI || len(got.Options) != 3 || got.Options[0].Price <= got.Options[2].Price {
 		t.Fatalf("AI なしでも式で3案（売り手は高い順）: %d %s", resp.StatusCode, b)
 	}
+	if got.Options[0].Kind != "keep" || got.Options[0].Price != 1000 || got.Options[2].Kind != "final" || got.Options[2].Price < 900 {
+		t.Fatalf("売り手は値下げしない案から・最終ラインも1割引きまで: %s", b)
+	}
 	if resp, _ := do(t, srv, "POST", base+"/chat", "dev:seller", map[string]any{"text": "x"}, nil); resp.StatusCode != 503 {
 		t.Fatalf("相談は AI が要る: %d", resp.StatusCode)
 	}

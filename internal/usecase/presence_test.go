@@ -25,7 +25,7 @@ func TestPresence(t *testing.T) {
 	if p, _ := svc.PresenceOf(ctx, seller.ID); !p.Online || len(events) != 1 {
 		t.Fatalf("オンライン: %+v %v", p, events)
 	}
-	c.add(50 * time.Second) // 通信が途切れたまま45秒を過ぎた
+	c.add(100 * time.Second) // 通信が途切れたまま90秒を過ぎた
 	if p, _ := svc.PresenceOf(ctx, seller.ID); p.Online || p.LastSeenAt == nil {
 		t.Fatalf("期限切れでオフライン（最後に見えた時刻は残る）: %+v", p)
 	}
@@ -40,7 +40,21 @@ func TestPresence(t *testing.T) {
 	if p, _ := svc.PresenceOf(ctx, seller.ID); !p.Online {
 		t.Fatal("戻ったらオンライン")
 	}
-	if len(events) < 3 || events[len(events)-2] || !events[len(events)-1] {
-		t.Fatalf("変わったときに知らせる: %v", events)
+	// ページを更新: 新しいページの「開いた」の直後に、古いページの「オフライン」が遅れて届いても無視する
+	svc.Online(ctx, seller)
+	if err := svc.Offline(ctx, seller); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := svc.PresenceOf(ctx, seller.ID); !p.Online {
+		t.Fatal("開いた直後の遅れたオフラインは無視")
+	}
+	c.add(5 * time.Second)
+	_ = svc.Offline(ctx, seller)
+	if p, _ := svc.PresenceOf(ctx, seller.ID); p.Online {
+		t.Fatal("少し経ってからのオフラインは効く")
+	}
+	// 書くたび・オフラインにするたびに知らせる（受け取る側が変化だけを画面に出す）
+	if len(events) < 4 || events[len(events)-1] {
+		t.Fatalf("知らせ: %v", events)
 	}
 }
