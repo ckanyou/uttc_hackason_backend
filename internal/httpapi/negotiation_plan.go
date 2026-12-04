@@ -146,7 +146,8 @@ func fallbackPlan(in ai.NegotiationInput, ref int) ai.NegotiationPlanDraft {
 }
 
 type chatRequest struct {
-	Messages []ai.ChatTurn `json:"messages"`
+	// Text は本人の新しい質問。それまでの履歴はサーバーが持っている（画面からは送らない）
+	Text string `json:"text"`
 	// Plan は画面に出している案（金額と成功率だけ。AI が数字を作らずに済むよう渡す）
 	Plan []struct {
 		Kind        string  `json:"kind"`
@@ -161,7 +162,7 @@ const (
 )
 
 // aiNegotiationChat は POST /api/v1/conversations/{id}/negotiation/chat。値下げ交渉について AI と相談する。
-// 相談の履歴は保存しない（画面が持って毎回送る。相手には見えない）。
+// 質問と答えは本人の履歴として残す（相手には見えない）。AI には直近の履歴と新しい質問を渡す。
 func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 	u, err := a.currentUser(r)
 	if err != nil {
@@ -177,19 +178,10 @@ func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	n := len(req.Messages)
-	if n == 0 || n > maxChatTurns || req.Messages[n-1].Role != "user" || len(req.Plan) > 3 {
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" || utf8.RuneCountInString(req.Text) > maxChatTurnLen || len(req.Plan) > 3 {
 		a.writeError(w, r, errBadRequest)
 		return
-	}
-	for i, t := range req.Messages {
-		t.Text = strings.TrimSpace(t.Text)
-		if (t.Role != "user" && t.Role != "ai") || t.Text == "" || utf8.RuneCountInString(t.Text) > maxChatTurnLen*2 ||
-			(t.Role == "user" && utf8.RuneCountInString(t.Text) > maxChatTurnLen) {
-			a.writeError(w, r, errBadRequest)
-			return
-		}
-		req.Messages[i] = t
 	}
 	if !a.ai.Limits.Allow(u.ID) {
 		w.Header().Set("Retry-After", "10")
@@ -210,9 +202,19 @@ func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	in.PlanSummary = plan.String()
+	past, err := a.svc.NegotiationHistory(ctx, u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	history := make([]ai.ChatTurn, 0, maxChatTurns)
+	for _, t := range past[max(0, len(past)-(maxChatTurns-1)):] {
+		history = append(history, ai.ChatTurn{Role: t.Role, Text: t.Text})
+	}
+	history = append(history, ai.ChatTurn{Role: "user", Text: req.Text})
 	start := time.Now()
-	reply, err := a.ai.Planner.NegotiationChat(ctx, in, req.Messages)
-	a.log.InfoContext(ctx, "ai negotiation chat", "ms", time.Since(start).Milliseconds(), "turns", n, "ok", err == nil)
+	reply, err := a.ai.Planner.NegotiationChat(ctx, in, history)
+	a.log.InfoContext(ctx, "ai negotiation chat", "ms", time.Since(start).Milliseconds(), "turns", len(history), "ok", err == nil)
 	if err != nil {
 		if errors.Is(err, ai.ErrBlocked) {
 			writeJSON(w, r, http.StatusUnprocessableEntity, errorBody{Error: "blocked"}, private)
@@ -221,5 +223,38 @@ func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusBadGateway, errorBody{Error: "failed"}, private)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]string{"reply": reply}, private)
+	turns, err := a.svc.SaveNegotiationTurns(context.WithoutCancel(ctx), u, r.PathValue("id"), req.Text, reply)
+	if err != nil {
+		a.log.WarnContext(ctx, "save negotiation chat failed", "err", err.Error())
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"reply": reply, "turns": turns}, private)
+}
+
+// negotiationHistory は GET /api/v1/conversations/{id}/negotiation/chat（本人の相談の履歴）。
+func (a *API) negotiationHistory(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	turns, err := a.svc.NegotiationHistory(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"turns": turns}, private)
+}
+
+// clearNegotiationHistory は DELETE /api/v1/conversations/{id}/negotiation/chat（本人の相談の履歴を消す）。
+func (a *API) clearNegotiationHistory(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	if err := a.svc.ClearNegotiationHistory(r.Context(), u, r.PathValue("id")); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

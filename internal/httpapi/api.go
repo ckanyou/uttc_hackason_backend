@@ -116,6 +116,8 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("POST /api/v1/conversations/{id}/negotiation", write(a.aiNegotiation))
 	mux.Handle("POST /api/v1/conversations/{id}/negotiation/plan", write(a.aiNegotiationPlan))
 	mux.Handle("POST /api/v1/conversations/{id}/negotiation/chat", write(a.aiNegotiationChat))
+	mux.HandleFunc("GET /api/v1/conversations/{id}/negotiation/chat", a.negotiationHistory)
+	mux.Handle("DELETE /api/v1/conversations/{id}/negotiation/chat", write(a.clearNegotiationHistory))
 
 	// AI（回数制限は aiDescribe の中で、ユーザーごとに別枠で行う）
 	mux.HandleFunc("POST /api/v1/ai/item-description", a.aiDescribe)
