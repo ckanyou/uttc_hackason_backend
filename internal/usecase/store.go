@@ -68,6 +68,12 @@ type Store interface {
 	PopularTags(ctx context.Context, prefix string, limit int) ([]domain.TagCount, error)
 	// ItemsSharingTags は、keys（タグの検索用の鍵）を多く共有する商品を、共有する数の多い順に返す。
 	// f の OnSale・ExcludeSellerID・ExcludeBlockedBy・Now・Limit を使う。excludeID の商品は除く。
+	// TouchPresence はオンラインの期限を until に延ばし、最後に見えた時刻を seen にする。
+	TouchPresence(ctx context.Context, userID string, seen, until time.Time) error
+	// SetOffline はオンラインの期限を at にする（画面を閉じた・別のタブに移った）。
+	SetOffline(ctx context.Context, userID string, at time.Time) error
+	// Presence は保存してある期限と最後に見えた時刻。
+	Presence(ctx context.Context, userID string) (onlineUntil, lastSeen *time.Time, err error)
 	ItemsSharingTags(ctx context.Context, keys []string, excludeID string, f ItemFilter) ([]domain.SharedTagItem, error)
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。

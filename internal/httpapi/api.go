@@ -86,6 +86,7 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/recommendations", a.recommendations)
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.Handle("PATCH /api/v1/users/me", write(a.updateMe))
+	mux.Handle("POST /api/v1/users/me/offline", write(a.goOffline))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
 	mux.HandleFunc("GET /api/v1/users/{id}/items", a.userItems)
 	mux.HandleFunc("GET /api/v1/users/{id}/reviews", a.userReviews)
@@ -113,6 +114,8 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/conversations/{id}/messages", a.listMessages)
 	mux.Handle("POST /api/v1/conversations/{id}/messages", write(a.sendMessage))
 	mux.Handle("POST /api/v1/conversations/{id}/negotiation", write(a.aiNegotiation))
+	mux.Handle("POST /api/v1/conversations/{id}/negotiation/plan", write(a.aiNegotiationPlan))
+	mux.Handle("POST /api/v1/conversations/{id}/negotiation/chat", write(a.aiNegotiationChat))
 
 	// AI（回数制限は aiDescribe の中で、ユーザーごとに別枠で行う）
 	mux.HandleFunc("POST /api/v1/ai/item-description", a.aiDescribe)
@@ -144,7 +147,29 @@ func (a *API) currentUser(r *http.Request) (domain.User, error) {
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.User{}, errNotRegistered
 	}
+	if err == nil {
+		a.svc.Touch(r.Context(), u) // オンライン表示（書き込みは1人15秒に1回まで）
+	}
 	return u, err
+}
+
+// goOffline は「画面を閉じた・別のタブに移った」の知らせ。すぐオフライン表示にする。
+func (a *API) goOffline(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.FirebaseUID(r.Context())
+	if !ok {
+		a.writeError(w, r, domain.ErrUnauthorized)
+		return
+	}
+	u, err := a.svc.CurrentUser(r.Context(), uid) // currentUser だと Touch でオンラインに戻ってしまう
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	if err := a.svc.Offline(r.Context(), u); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- categories / items ----

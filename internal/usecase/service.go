@@ -29,6 +29,10 @@ type Service struct {
 	onMessage func(domain.Message)
 	// aliasAI はタグの言い換えを AI に尋ねる（nil なら尋ねない）
 	aliasAI AliasFunc
+	// オンライン表示と既読の通知先（nil なら何もしない）
+	presence   presenceState
+	onPresence func(userID string, p domain.Presence)
+	onRead     func(convID, readerID string, at time.Time)
 }
 
 // OnMessage は DM が保存されたときの通知先を登録する（配信の仕組みは外側が持ち、ここは知らない）。

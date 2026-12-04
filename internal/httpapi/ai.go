@@ -40,6 +40,8 @@ type AIDeps struct {
 	MarketCache *cache.TTL[string, ai.MarketPrice]
 	// Tagger はタグの提案と言い換え（nil なら 503）
 	Tagger ai.Tagger
+	// Planner は値下げ交渉の3つの案と相談（nil なら案は式だけで作り、相談は 503）
+	Planner ai.NegotiationPlanner
 }
 
 var conditionLabels = map[domain.Condition]string{

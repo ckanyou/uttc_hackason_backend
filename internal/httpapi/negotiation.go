@@ -21,11 +21,6 @@ func (a *API) aiNegotiation(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusServiceUnavailable, errorBody{Error: "ai unavailable"}, private)
 		return
 	}
-	nc, err := a.svc.NegotiationContext(r.Context(), u, r.PathValue("id"))
-	if err != nil {
-		a.writeError(w, r, err)
-		return
-	}
 	if !a.ai.Limits.Allow(u.ID) {
 		w.Header().Set("Retry-After", "10")
 		writeJSON(w, r, http.StatusTooManyRequests, errorBody{Error: "rate limited"}, private)
@@ -34,23 +29,11 @@ func (a *API) aiNegotiation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	start := time.Now()
-	it := nc.Item
-	in := ai.NegotiationInput{
-		Lang: langOf(r),
-		Role: string(nc.Role), Title: it.Title, Condition: conditionLabels[it.Condition], Description: it.Description,
-		ListPrice: it.Price, DaysListed: int(time.Since(it.CreatedAt).Hours() / 24), Likes: it.LikeCount,
+	in, _, _, err := a.negotiationInput(ctx, r, u) // このアプリの相場とほかのサイトの相場の両方を材料にする
+	if err != nil {
+		a.writeError(w, r, err)
+		return
 	}
-	if cs, err := a.svc.Categories(ctx); err == nil {
-		for _, c := range cs {
-			if c.ID == it.CategoryID {
-				in.Category = c.Name
-			}
-		}
-	}
-	for _, m := range nc.Messages {
-		in.Messages = append(in.Messages, ai.NegotiationMessage{FromMe: m.SenderID == u.ID, Body: m.Body})
-	}
-	in.Market = a.marketFor(ctx, it.ID+"|"+in.Lang, ai.DescribeInput{Lang: in.Lang, Title: it.Title, Category: in.Category, Condition: in.Condition})
 	adv, err := a.ai.Negotiator.AdviseNegotiation(ctx, in)
 	a.log.InfoContext(ctx, "ai negotiation", "role", in.Role, "ms", time.Since(start).Milliseconds(), "market", in.Market != nil, "ok", err == nil)
 	if err != nil {
