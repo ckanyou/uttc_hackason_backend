@@ -29,9 +29,9 @@ const (
 	socketPing        = 25 * time.Second
 	socketMaxLife     = 30 * time.Minute // 長くつなぎっぱなしにしない（ブラウザがつなぎ直す）
 	socketMaxFrame    = 4096
-	// socketPresence は相手のオンライン表示を DB で確かめる間隔（ほかのサーバーで起きた変化や、
+	// socketPresence は相手のオンライン表示を DB で確かめる間隔（主キーで1行読むだけなので短めにする）（ほかのサーバーで起きた変化や、
 	// 知らせが届かずに期限切れでオフラインになった分も、この間隔で拾う）
-	socketPresence = 10 * time.Second
+	socketPresence = 4 * time.Second
 )
 
 // ChatEvent は WebSocket で届けるもの。話題は会話 ID（メッセージ・既読）か "p:"+ユーザー ID（オンライン表示）。

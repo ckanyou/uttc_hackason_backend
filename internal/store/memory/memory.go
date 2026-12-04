@@ -21,19 +21,20 @@ type Store struct {
 	txs        map[string]domain.Transaction
 	txByItem   map[string]string
 	convs      map[string]domain.Conversation
-	convByKey  map[string]string                // item_id + buyer_id → 会話 ID
-	messages   map[string][]domain.Message      // 会話 ID → 古い順
-	reviews    map[string][]domain.Review       // 取引 ID → 古い順
-	perf       []domain.PerfEvent               // 古い順。上限つき
-	likes      map[[2]string]time.Time          // {user, item} → いいねした時刻
-	comments   map[string]domain.Comment        // ID → コメント
-	notifs     map[string][]domain.Notification // ユーザー ID → 古い順
-	bids       map[string][]domain.Bid          // 商品 ID → 入札（古い順）
-	reports    map[string]domain.Report         // ID → 通報
-	blocks     map[[2]string]time.Time          // {blocker, blocked} → ブロックした時刻
-	follows    map[[2]string]time.Time          // {follower, followee} → フォローした時刻
-	aliases    map[string][]string              // タグの正規化形 → 言い換え
-	presence   map[string][2]time.Time          // ユーザー ID → {オンラインの期限, 最後に見えた時刻}
+	convByKey  map[string]string                      // item_id + buyer_id → 会話 ID
+	messages   map[string][]domain.Message            // 会話 ID → 古い順
+	reviews    map[string][]domain.Review             // 取引 ID → 古い順
+	perf       []domain.PerfEvent                     // 古い順。上限つき
+	likes      map[[2]string]time.Time                // {user, item} → いいねした時刻
+	comments   map[string]domain.Comment              // ID → コメント
+	notifs     map[string][]domain.Notification       // ユーザー ID → 古い順
+	bids       map[string][]domain.Bid                // 商品 ID → 入札（古い順）
+	reports    map[string]domain.Report               // ID → 通報
+	blocks     map[[2]string]time.Time                // {blocker, blocked} → ブロックした時刻
+	follows    map[[2]string]time.Time                // {follower, followee} → フォローした時刻
+	aliases    map[string][]string                    // タグの正規化形 → 言い換え
+	presence   map[string][2]time.Time                // ユーザー ID → {オンラインの期限, 最後に見えた時刻}
+	negoChats  map[[2]string][]domain.NegotiationTurn // {会話 ID, 本人 ID} → AI との相談の履歴
 }
 
 func New(categories []domain.Category) *Store {
@@ -680,4 +681,32 @@ func (s *Store) Presence(_ context.Context, userID string) (*time.Time, *time.Ti
 	}
 	until, seen := p[0], p[1]
 	return &until, &seen, nil
+}
+
+func (s *Store) AddNegotiationTurns(_ context.Context, convID, userID string, turns []domain.NegotiationTurn) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.negoChats == nil {
+		s.negoChats = map[[2]string][]domain.NegotiationTurn{}
+	}
+	k := [2]string{convID, userID}
+	s.negoChats[k] = append(s.negoChats[k], turns...)
+	return nil
+}
+
+func (s *Store) NegotiationTurns(_ context.Context, convID, userID string, limit int) ([]domain.NegotiationTurn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.negoChats[[2]string{convID, userID}]
+	if len(all) > limit {
+		all = all[len(all)-limit:]
+	}
+	return append([]domain.NegotiationTurn{}, all...), nil
+}
+
+func (s *Store) ClearNegotiationTurns(_ context.Context, convID, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.negoChats, [2]string{convID, userID})
+	return nil
 }

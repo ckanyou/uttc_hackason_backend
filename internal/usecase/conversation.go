@@ -202,3 +202,32 @@ func (s *Service) AppMarket(ctx context.Context, it domain.Item) domain.AppMarke
 	}
 	return domain.BuildAppMarket("category", pick(ItemFilter{CategoryID: it.CategoryID}))
 }
+
+// negotiationHistoryLimit は画面に出す相談の履歴の件数（AI に渡すのはこのうち新しい12件）。
+const negotiationHistoryLimit = 100
+
+// NegotiationHistory は本人の相談の履歴（当事者だけ）。
+func (s *Service) NegotiationHistory(ctx context.Context, u domain.User, convID string) ([]domain.NegotiationTurn, error) {
+	if _, err := s.ConversationMember(ctx, u, convID); err != nil {
+		return nil, err
+	}
+	return s.store.NegotiationTurns(ctx, convID, u.ID, negotiationHistoryLimit)
+}
+
+// SaveNegotiationTurns は質問と AI の答えを残す（答えが出たときだけ。失敗した質問は残さない）。
+func (s *Service) SaveNegotiationTurns(ctx context.Context, u domain.User, convID, question, reply string) ([]domain.NegotiationTurn, error) {
+	now := s.now().UTC()
+	turns := []domain.NegotiationTurn{
+		{ID: domain.NewID(), Role: "user", Text: question, CreatedAt: now},
+		{ID: domain.NewID(), Role: "ai", Text: reply, CreatedAt: now.Add(time.Microsecond)},
+	}
+	return turns, s.store.AddNegotiationTurns(ctx, convID, u.ID, turns)
+}
+
+// ClearNegotiationHistory は本人の相談の履歴を消す。
+func (s *Service) ClearNegotiationHistory(ctx context.Context, u domain.User, convID string) error {
+	if _, err := s.ConversationMember(ctx, u, convID); err != nil {
+		return err
+	}
+	return s.store.ClearNegotiationTurns(ctx, convID, u.ID)
+}

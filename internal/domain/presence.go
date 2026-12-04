@@ -16,3 +16,11 @@ func PresenceOf(onlineUntil, lastSeen *time.Time, now time.Time) Presence {
 	}
 	return p
 }
+
+// NegotiationTurn は値下げ交渉の AI との相談の1発言（本人だけが見る）。Role は "user" か "ai"。
+type NegotiationTurn struct {
+	ID        string    `json:"id"`
+	Role      string    `json:"role"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"createdAt"`
+}

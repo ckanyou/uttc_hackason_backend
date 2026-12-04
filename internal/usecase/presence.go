@@ -23,7 +23,6 @@ const (
 type presenceState struct {
 	mu      sync.Mutex
 	written map[string]time.Time // ユーザー ID → 最後に期限を書いた時刻（このサーバーの中だけ）
-	online  map[string]bool      // ユーザー ID → 最後に知らせた状態（変わったときだけ知らせる）
 }
 
 // OnPresence は、オンライン・オフラインが変わったときの通知先を登録する（WebSocket で相手にすぐ見せるため）。
@@ -38,7 +37,7 @@ func (s *Service) Touch(ctx context.Context, u domain.User) {
 	ps := &s.presence
 	ps.mu.Lock()
 	if ps.written == nil {
-		ps.written, ps.online = map[string]time.Time{}, map[string]bool{}
+		ps.written = map[string]time.Time{}
 	}
 	last, ok := ps.written[u.ID]
 	if ok && now.Sub(last) < presenceThrottle {
@@ -46,17 +45,18 @@ func (s *Service) Touch(ctx context.Context, u domain.User) {
 		return
 	}
 	ps.written[u.ID] = now
-	wasOnline := ps.online[u.ID]
-	ps.online[u.ID] = true
 	if len(ps.written) > 100_000 { // 長く動かしてもメモリが増え続けないように
-		ps.written, ps.online = map[string]time.Time{}, map[string]bool{}
+		ps.written = map[string]time.Time{u.ID: now}
 	}
 	ps.mu.Unlock()
 	if err := s.store.TouchPresence(ctx, u.ID, now, now.Add(presenceWindow)); err != nil {
 		slog.WarnContext(ctx, "touch presence failed", "err", err.Error())
 		return
 	}
-	if !wasOnline && s.onPresence != nil {
+	// 書いたときは毎回知らせる（受け取る側が「変わったときだけ」画面に出す）。
+	// 「前がオフラインだったときだけ」にすると、期限切れで自然にオフラインになった後や、
+	// ほかのサーバーでオフラインにされた後に戻ってきたとき、知らせが出ず相手の表示が遅れていた
+	if s.onPresence != nil {
 		s.onPresence(u.ID, domain.Presence{Online: true, LastSeenAt: &now})
 	}
 }
@@ -68,7 +68,6 @@ func (s *Service) Offline(ctx context.Context, u domain.User) error {
 	ps.mu.Lock()
 	if ps.written != nil {
 		delete(ps.written, u.ID) // 戻ってきたら、次の通信ですぐオンラインに戻す
-		ps.online[u.ID] = false
 	}
 	ps.mu.Unlock()
 	if err := s.store.SetOffline(ctx, u.ID, now); err != nil {

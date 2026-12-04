@@ -95,16 +95,40 @@ func TestNegotiationPlan(t *testing.T) {
 	if p.last.App.Median != 900 || p.last.Market == nil {
 		t.Fatalf("AI に両方の相場を渡す: %+v", p.last)
 	}
-	// 相談: 画面の案（金額と成功率）と履歴を渡す
-	resp, b = do(t, srv, "POST", base+"/chat", "dev:buyer", map[string]any{
-		"messages": []map[string]string{{"role": "user", "text": "いくらで頼めばいい？"}, {"role": "ai", "text": "850円です"}, {"role": "user", "text": "理由は？"}},
-		"plan":     []map[string]any{{"kind": "balanced", "price": 850, "probability": 0.6}},
-	}, nil)
-	if resp.StatusCode != 200 || !strings.Contains(string(b), "850円がおすすめです") || len(p.history) != 3 || !strings.Contains(p.last.PlanSummary, "850円（成功率の目安 60%）") {
-		t.Fatalf("chat: %d %s %+v", resp.StatusCode, b, p.last.PlanSummary)
+	// 相談: 画面の案（金額と成功率）を渡し、履歴はサーバーが持つ
+	ask := func(text string) (int, string) {
+		resp, b := do(t, srv, "POST", base+"/chat", "dev:buyer", map[string]any{
+			"text": text, "plan": []map[string]any{{"kind": "balanced", "price": 850, "probability": 0.6}},
+		}, nil)
+		return resp.StatusCode, string(b)
 	}
-	if resp, _ := do(t, srv, "POST", base+"/chat", "dev:buyer", map[string]any{"messages": []map[string]string{{"role": "ai", "text": "x"}}}, nil); resp.StatusCode != 400 {
-		t.Fatalf("最後は本人の質問: %d", resp.StatusCode)
+	if code, b := ask("いくらで頼めばいい？"); code != 200 || !strings.Contains(b, "850円がおすすめです") || !strings.Contains(p.last.PlanSummary, "850円（成功率の目安 60%）") {
+		t.Fatalf("chat: %d %s %q", code, b, p.last.PlanSummary)
+	}
+	if code, _ := ask("理由は？"); code != 200 || len(p.history) != 3 || p.history[0].Text != "いくらで頼めばいい？" || p.history[1].Role != "ai" {
+		t.Fatalf("2回目は前の質問と答えも AI に渡す: %+v", p.history)
+	}
+	// 履歴は本人だけ・相手には見えない
+	_, b = do(t, srv, "GET", base+"/chat", "dev:buyer", nil, nil)
+	if strings.Count(string(b), `"role":"ai"`) != 2 || !strings.Contains(string(b), "理由は？") {
+		t.Fatalf("history: %s", b)
+	}
+	_, b = do(t, srv, "GET", base+"/chat", "dev:seller", nil, nil)
+	if !strings.Contains(string(b), `"turns":[]`) {
+		t.Fatalf("相手には見えない: %s", b)
+	}
+	if resp, _ := do(t, srv, "GET", base+"/chat", "dev:other", nil, nil); resp.StatusCode == 200 {
+		t.Fatal("当事者以外は見られない")
+	}
+	if resp, _ := do(t, srv, "DELETE", base+"/chat", "dev:buyer", nil, nil); resp.StatusCode != 204 {
+		t.Fatal("消せる")
+	}
+	_, b = do(t, srv, "GET", base+"/chat", "dev:buyer", nil, nil)
+	if !strings.Contains(string(b), `"turns":[]`) {
+		t.Fatalf("消えた: %s", b)
+	}
+	if code, _ := ask(""); code != 400 {
+		t.Fatalf("空の質問: %d", code)
 	}
 }
 
@@ -116,7 +140,7 @@ func TestNegotiationPlanWithoutAI(t *testing.T) {
 	if resp.StatusCode != 200 || got.AI || len(got.Options) != 3 || got.Options[0].Price <= got.Options[2].Price {
 		t.Fatalf("AI なしでも式で3案（売り手は高い順）: %d %s", resp.StatusCode, b)
 	}
-	if resp, _ := do(t, srv, "POST", base+"/chat", "dev:seller", map[string]any{"messages": []map[string]string{{"role": "user", "text": "x"}}}, nil); resp.StatusCode != 503 {
+	if resp, _ := do(t, srv, "POST", base+"/chat", "dev:seller", map[string]any{"text": "x"}, nil); resp.StatusCode != 503 {
 		t.Fatalf("相談は AI が要る: %d", resp.StatusCode)
 	}
 }

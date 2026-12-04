@@ -74,6 +74,10 @@ type Store interface {
 	SetOffline(ctx context.Context, userID string, at time.Time) error
 	// Presence は保存してある期限と最後に見えた時刻。
 	Presence(ctx context.Context, userID string) (onlineUntil, lastSeen *time.Time, err error)
+	// AddNegotiationTurns は相談の発言を残す（本人ごと）。NegotiationTurns は古い順に最大 limit 件（新しい方から）。
+	AddNegotiationTurns(ctx context.Context, convID, userID string, turns []domain.NegotiationTurn) error
+	NegotiationTurns(ctx context.Context, convID, userID string, limit int) ([]domain.NegotiationTurn, error)
+	ClearNegotiationTurns(ctx context.Context, convID, userID string) error
 	ItemsSharingTags(ctx context.Context, keys []string, excludeID string, f ItemFilter) ([]domain.SharedTagItem, error)
 
 	// Purchase は「出品中か確認→取引作成→商品を取引中に」を1つのトランザクションで行う。
