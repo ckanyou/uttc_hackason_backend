@@ -87,6 +87,7 @@ func (a *API) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/users/me/badges", a.badges)
 	mux.Handle("PATCH /api/v1/users/me", write(a.updateMe))
 	mux.Handle("POST /api/v1/users/me/offline", write(a.goOffline))
+	mux.Handle("POST /api/v1/users/me/online", write(a.goOnline))
 	mux.HandleFunc("GET /api/v1/users/{id}", a.getUser)
 	mux.HandleFunc("GET /api/v1/users/{id}/items", a.userItems)
 	mux.HandleFunc("GET /api/v1/users/{id}/reviews", a.userReviews)
@@ -155,6 +156,22 @@ func (a *API) currentUser(r *http.Request) (domain.User, error) {
 	return u, err
 }
 
+// goOnline は「画面を開いた・戻ってきた」の知らせ。間引かずにすぐオンラインにする。
+func (a *API) goOnline(w http.ResponseWriter, r *http.Request) {
+	uid, ok := middleware.FirebaseUID(r.Context())
+	if !ok {
+		a.writeError(w, r, domain.ErrUnauthorized)
+		return
+	}
+	u, err := a.svc.CurrentUser(r.Context(), uid)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	a.svc.Online(r.Context(), u)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // goOffline は「画面を閉じた・別のタブに移った」の知らせ。すぐオフライン表示にする。
 func (a *API) goOffline(w http.ResponseWriter, r *http.Request) {
 	uid, ok := middleware.FirebaseUID(r.Context())
@@ -206,6 +223,8 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		Limit:    atoi(q.Get("limit")),
 		// tag はタグで絞り込む（表記ゆれは usecase がそろえる）
 		Tag: strings.TrimSpace(q.Get("tag")),
+		// auction=1 は開催中のオークションだけ（終わるのが早い順）
+		Auctions: q.Get("auction") == "1",
 	}
 	if len([]rune(f.Query)) > 100 || len([]rune(f.Tag)) > domain.MaxTagRunes*2 {
 		a.writeError(w, r, errBadRequest)
@@ -229,7 +248,7 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 60 {
 		limit = 30
 	}
-	if len(items) == limit {
+	if len(items) == limit && !f.Auctions {
 		last := items[len(items)-1]
 		resp.NextCursor = encodeCursor(usecase.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}

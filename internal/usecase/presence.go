@@ -16,13 +16,17 @@ import (
 // 知らせが届かなくても（電波が切れた等）、45秒で自然にオフラインになる。
 // DB への書き込みは1人15秒に1回まで（通信のたびに書かない）。
 const (
-	presenceWindow   = 45 * time.Second
+	presenceWindow   = 90 * time.Second
 	presenceThrottle = 15 * time.Second
+	// offlineGuard: 直前に「オンラインです」と言われたばかりなら、遅れて届いた「オフライン」は無視する
+	// （ページを更新すると、古いページのオフラインと新しいページのオンラインがほぼ同時に届き、順番が入れ替わることがある）
+	offlineGuard = 3 * time.Second
 )
 
 type presenceState struct {
 	mu      sync.Mutex
 	written map[string]time.Time // ユーザー ID → 最後に期限を書いた時刻（このサーバーの中だけ）
+	opened  map[string]time.Time // ユーザー ID → 最後に「画面を開いた」と言われた時刻（遅れて届くオフラインを無視するため）
 }
 
 // OnPresence は、オンライン・オフラインが変わったときの通知先を登録する（WebSocket で相手にすぐ見せるため）。
@@ -32,21 +36,30 @@ func (s *Service) OnPresence(f func(userID string, p domain.Presence)) { s.onPre
 func (s *Service) OnRead(f func(convID, readerID string, at time.Time)) { s.onRead = f }
 
 // Touch はオンラインの期限を延ばす（ログインした通信のたびに呼ぶ。書き込みは間引く）。
-func (s *Service) Touch(ctx context.Context, u domain.User) {
+func (s *Service) Touch(ctx context.Context, u domain.User) { s.touch(ctx, u, false) }
+
+// Online は「いま画面を開いた・戻ってきた」。間引かずにすぐオンラインにして相手に知らせる
+// （間引きはサーバーごとなので、別のサーバーが直前に書いていても待たない）。
+func (s *Service) Online(ctx context.Context, u domain.User) { s.touch(ctx, u, true) }
+
+func (s *Service) touch(ctx context.Context, u domain.User, force bool) {
 	now := s.now()
 	ps := &s.presence
 	ps.mu.Lock()
 	if ps.written == nil {
-		ps.written = map[string]time.Time{}
+		ps.written, ps.opened = map[string]time.Time{}, map[string]time.Time{}
+	}
+	if force {
+		ps.opened[u.ID] = now
 	}
 	last, ok := ps.written[u.ID]
-	if ok && now.Sub(last) < presenceThrottle {
+	if !force && ok && now.Sub(last) < presenceThrottle {
 		ps.mu.Unlock()
 		return
 	}
 	ps.written[u.ID] = now
 	if len(ps.written) > 100_000 { // 長く動かしてもメモリが増え続けないように
-		ps.written = map[string]time.Time{u.ID: now}
+		ps.written, ps.opened = map[string]time.Time{u.ID: now}, map[string]time.Time{}
 	}
 	ps.mu.Unlock()
 	if err := s.store.TouchPresence(ctx, u.ID, now, now.Add(presenceWindow)); err != nil {
@@ -66,6 +79,10 @@ func (s *Service) Offline(ctx context.Context, u domain.User) error {
 	now := s.now()
 	ps := &s.presence
 	ps.mu.Lock()
+	if at, ok := ps.opened[u.ID]; ok && now.Sub(at) < offlineGuard {
+		ps.mu.Unlock()
+		return nil // 新しいページが直前にオンラインと言ってきた（古いページのオフラインが遅れて届いた）
+	}
 	if ps.written != nil {
 		delete(ps.written, u.ID) // 戻ってきたら、次の通信ですぐオンラインに戻す
 	}

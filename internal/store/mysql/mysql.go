@@ -125,6 +125,10 @@ WHERE `
 	listItemsTail = `
 ORDER BY i.created_at DESC, i.id DESC
 LIMIT ?`
+	// 開催中のオークションは、終わるのが早い順（索引 idx_items_auction_open を使う）
+	listAuctionsTail = `
+ORDER BY i.auction_ends_at, i.id
+LIMIT ?`
 )
 
 // ListItems は一覧を1本の SQL で返す（サムネイルは JOIN で取得し、N+1 にしない）。
@@ -201,6 +205,12 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 		where = append(where, "i.price <= ?")
 		args = append(args, f.MaxPrice)
 	}
+	tail := listItemsTail
+	if f.Auctions {
+		where = append(where, "i.status = 'on_sale'", "i.sale_type = 'auction'", "i.auction_closed_at IS NULL", "i.auction_ends_at > ?")
+		args = append(args, f.Now)
+		tail, f.Cursor = listAuctionsTail, nil
+	}
 	if f.Cursor != nil {
 		where = append(where, "(i.created_at, i.id) < (?, ?)")
 		args = append(args, f.Cursor.CreatedAt, f.Cursor.ID)
@@ -208,7 +218,7 @@ func (s *Store) ListItems(ctx context.Context, f usecase.ItemFilter) ([]domain.I
 	args = append(args, f.Limit)
 
 	// where の各要素は上で定義した固定文字列だけ。利用者の入力は args（プレースホルダ）でのみ渡る。
-	q := listItemsHead + strings.Join(where, " AND ") + listItemsTail //nolint:gosec // 連結するのは固定文字列のみ
+	q := listItemsHead + strings.Join(where, " AND ") + tail //nolint:gosec // 連結するのは固定文字列のみ
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

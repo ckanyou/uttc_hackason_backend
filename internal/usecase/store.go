@@ -25,6 +25,8 @@ type ItemFilter struct {
 	ExcludeBlockedBy string
 	// Tag は正規化したタグ（domain.NormalizeTag）。そのタグか別名を持つ商品だけ
 	Tag string
+	// Auctions は開催中のオークションだけを、終わるのが早い順に（オークションの画面用。ページ送りなし）
+	Auctions bool
 	// Now は「販売中だけ」のときに、終わったオークションを除くための現在時刻（usecase が埋める）
 	Now    time.Time
 	Limit  int
