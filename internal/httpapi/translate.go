@@ -146,7 +146,8 @@ func (t *translator) localize(ctx context.Context, lang string, ptrs []*string, 
 		for i, h := range batch {
 			texts[i] = src[h]
 		}
-		go t.run(lang, batch, texts)
+		// 待っている人がいなくなっても最後まで訳して覚える（要求の取り消しは引き継がない）
+		go t.run(context.WithoutCancel(ctx), lang, batch, texts)
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -182,7 +183,7 @@ func batches(hashes []string, src map[string]string) [][]string {
 	return out
 }
 
-func (t *translator) run(lang string, hashes, texts []string) {
+func (t *translator) run(parent context.Context, lang string, hashes, texts []string) {
 	defer func() {
 		t.mu.Lock()
 		for _, h := range hashes {
@@ -193,7 +194,7 @@ func (t *translator) run(lang string, hashes, texts []string) {
 		}
 		t.mu.Unlock()
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), translateTimeout)
+	ctx, cancel := context.WithTimeout(parent, translateTimeout)
 	defer cancel()
 	select {
 	case t.sem <- struct{}{}:
