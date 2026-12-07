@@ -68,6 +68,14 @@ func (a *API) recommendations(w http.ResponseWriter, r *http.Request) {
 			res.Items = append(res.Items, recoItem{ItemSummary: c})
 		}
 	}
+	// 商品名と「◯◯を見た人に人気」の◯◯を訳す（同じ文はまとめて1回）
+	if lang := reqLang(r); lang != "" && a.tr != nil {
+		ptrs := make([]*string, 0, len(res.Items)*2)
+		for i := range res.Items {
+			ptrs = append(ptrs, &res.Items[i].Title, &res.Items[i].Because)
+		}
+		a.tr.localize(ctx, lang, ptrs, listTranslateWait)
+	}
 	writeJSON(w, r, http.StatusOK, res, private)
 }
 

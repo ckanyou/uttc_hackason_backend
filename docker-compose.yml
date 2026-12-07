@@ -19,6 +19,7 @@ services:
       - ./db/migrations/000009_tags.up.sql:/docker-entrypoint-initdb.d/009_tags.sql:ro
       - ./db/migrations/000010_presence.up.sql:/docker-entrypoint-initdb.d/010_presence.sql:ro
       - ./db/migrations/000011_negotiation_chats.up.sql:/docker-entrypoint-initdb.d/011_negotiation_chats.sql:ro
+      - ./db/migrations/000012_text_translations.up.sql:/docker-entrypoint-initdb.d/012_text_translations.sql:ro
       - db-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
