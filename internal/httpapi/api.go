@@ -62,6 +62,7 @@ func (a *API) Routes() *http.ServeMux {
 	mux.Handle("POST /api/v1/items", write(a.createItem))
 	mux.Handle("PATCH /api/v1/items/{id}", write(a.updateItem))
 	mux.Handle("DELETE /api/v1/items/{id}", write(a.hideItem))
+	mux.Handle("PUT /api/v1/items/{id}/price", write(a.changePrice))
 	mux.Handle("POST /api/v1/items/{id}/purchase", write(a.purchase))
 	mux.HandleFunc("GET /api/v1/items/{id}/bids", a.listBids)
 	mux.HandleFunc("GET /api/v1/items/{id}/similar", a.similarItems)
@@ -295,6 +296,29 @@ func (a *API) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, err := a.svc.UpdateItem(r.Context(), u, r.PathValue("id"), in)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, it, private)
+}
+
+// changePrice は PUT /api/v1/items/{id}/price。出品者が価格だけを変える（値下げ交渉の画面から。値上げもできる）。
+func (a *API) changePrice(w http.ResponseWriter, r *http.Request) {
+	u, err := a.currentUser(r)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var in struct {
+		Price         int `json:"price"`
+		ExpectedPrice int `json:"expectedPrice"` // 出品者が見ていた価格
+	}
+	if err := decodeJSON(r, &in); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	it, err := a.svc.ChangePrice(r.Context(), u, r.PathValue("id"), in.Price, in.ExpectedPrice)
 	if err != nil {
 		a.writeError(w, r, err)
 		return

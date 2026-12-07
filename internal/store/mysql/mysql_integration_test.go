@@ -738,3 +738,23 @@ func TestFollowsAndBatchNotifications(t *testing.T) {
 		t.Fatal("unfollow")
 	}
 }
+
+func TestChangePrice(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	seller, other := user(t, s), user(t, s)
+	it := item(t, s, seller)
+	if err := s.ChangePrice(ctx, it.ID, seller.ID, it.Price, it.Price+500, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetItem(ctx, it.ID)
+	if got.Price != it.Price+500 {
+		t.Fatalf("値上げ: %d", got.Price)
+	}
+	if err := s.ChangePrice(ctx, it.ID, seller.ID, it.Price, 300, time.Now().UTC()); !errors.Is(err, domain.ErrPriceChanged) {
+		t.Fatalf("見ていた価格と違えば変えない: %v", err)
+	}
+	if err := s.ChangePrice(ctx, it.ID, other.ID, it.Price+500, 300, time.Now().UTC()); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("本人以外: %v", err)
+	}
+}

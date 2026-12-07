@@ -21,6 +21,14 @@ func TestParseMarket(t *testing.T) {
 	if m, _ := ParseMarket(`{"low":5000,"high":1000,"price":2004}`); m.Low != 0 || m.Price != 2000 {
 		t.Fatalf("reversed range is dropped, price rounded: %+v", m)
 	}
+	m, _ = ParseMarket(`{"low":2000,"high":3500,"price":3000,"sites":[{"name":"ヤフオク","min":2400},{"name":"メルカリ","min":1804},` +
+		`{"name":"メルカリ","min":1500},{"name":"","min":1000},{"name":"安すぎ","min":10},{"name":"A","min":3000},{"name":"B","min":3100},{"name":"C","min":3200}]}`)
+	if m.Min != 1800 || len(m.Sites) != 4 || m.Sites[0].Name != "メルカリ" || m.Sites[1].Name != "ヤフオク" || m.Sites[3].Name != "B" {
+		t.Fatalf("sites: dedup, drop bad, sort, round, max 4: %+v", m)
+	}
+	if m, _ := ParseMarket(`{"low":0,"high":0,"price":0}`); m.Sites == nil {
+		t.Fatal("sites must be [] not null")
+	}
 	if _, err := ParseMarket("分かりません"); err == nil {
 		t.Fatal("no json must fail")
 	}

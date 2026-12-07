@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"strconv"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,11 +38,24 @@ func (p *fixedPlanner) NegotiationChat(_ context.Context, in ai.NegotiationInput
 
 func newPlanServer(t *testing.T, planner ai.NegotiationPlanner) (*httptest.Server, string) {
 	t.Helper()
+	return newPlanServerWith(t, planner, &countingMarket{})
+}
+
+// highMarket はほかのサイトの相場が出品価格（1000円）より高い商品。サイトごとの最安値もある。
+type highMarket struct{}
+
+func (highMarket) MarketPrice(context.Context, ai.DescribeInput) (ai.MarketPrice, error) {
+	return ai.MarketPrice{Low: 1300, High: 1800, Price: 1500, Sources: []ai.MarketSource{},
+		Min: 1250, Sites: []ai.MarketSite{{Name: "メルカリ", Min: 1250}, {Name: "ヤフオク", Min: 1400}}}, nil
+}
+
+func newPlanServerWith(t *testing.T, planner ai.NegotiationPlanner, market ai.MarketPricer) (*httptest.Server, string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	st := memory.New([]domain.Category{{ID: catID, Name: "本・雑誌・漫画"}})
 	isOwn := func(s string) bool { return strings.HasPrefix(s, "https://img.test/") }
-	deps := &httpapi.AIDeps{Market: &countingMarket{}}
+	deps := &httpapi.AIDeps{Market: market}
 	if planner != nil {
 		deps.Planner = planner
 	}
@@ -164,5 +177,73 @@ func TestNegotiationPlanMessageMatchesPrice(t *testing.T) {
 				t.Errorf("%s: 文の金額が案と違う: %d %q", who, o.Price, o.Message)
 			}
 		}
+	}
+}
+
+// 相場が出品価格より高いと、売り手には値上げの案も出る。ほかのサイトの最安値も画面と AI に渡す。
+func TestNegotiationPlanRaiseAndSiteMin(t *testing.T) {
+	p := &fixedPlanner{}
+	srv, base := newPlanServerWith(t, p, highMarket{})
+	_, b := do(t, srv, "POST", base+"/plan", "dev:seller", nil, nil)
+	var got planBody
+	_ = json.Unmarshal(b, &got)
+	// 相場の目安は (900+1500)/2 = 1200。出品価格の2割増し（1200）までなので 1200 円
+	if len(got.Options) != 4 || got.Options[3].Kind != "raise" || got.Options[3].Price != 1200 || !strings.Contains(got.Options[3].Message, "1200円") {
+		t.Fatalf("売り手に値上げの案: %s", b)
+	}
+	if got.Options[3].Probability >= got.Options[0].Probability {
+		t.Fatalf("値上げは価格を守るより成功率が低い: %s", b)
+	}
+	if got.Market == nil || got.Market.Min != 1250 || len(got.Market.Sites) != 2 || got.Market.Sites[0].Name != "メルカリ" {
+		t.Fatalf("サイトごとの最安値: %s", b)
+	}
+	if !strings.Contains(ai.BuildNegotiationText(p.last), "メルカリ 1250円") {
+		t.Fatalf("AI にも最安値を渡す: %s", ai.BuildNegotiationText(p.last))
+	}
+	// 相談に値上げの案を渡せる（出品価格より高くても捨てない）
+	resp, _ := do(t, srv, "POST", base+"/chat", "dev:seller", map[string]any{
+		"text": "値上げしてもいい？", "plan": []map[string]any{{"kind": "raise", "price": 1200, "probability": 0.3}, {"kind": "bold", "price": 5000, "probability": 0.3}},
+	}, nil)
+	if resp.StatusCode != 200 || !strings.Contains(p.last.PlanSummary, "値上げ: 1200円") || strings.Contains(p.last.PlanSummary, "5000円") {
+		t.Fatalf("値上げの案だけ出品価格より高くてよい: %d %q", resp.StatusCode, p.last.PlanSummary)
+	}
+	// 買い手には値上げの案は出ない
+	_, b = do(t, srv, "POST", base+"/plan", "dev:buyer", nil, nil)
+	got = planBody{}
+	_ = json.Unmarshal(b, &got)
+	if len(got.Options) != 3 {
+		t.Fatalf("買い手は3案: %s", b)
+	}
+}
+
+// 出品者は値下げ交渉の画面から価格だけを変えられる（値上げも）。見ていた価格と違えば 409。
+func TestChangePrice(t *testing.T) {
+	srv := newServer(t)
+	register(t, srv, "dev:seller")
+	register(t, srv, "dev:buyer")
+	id := createItem(t, srv, "dev:seller") // 1000円
+	path := "/api/v1/items/" + id + "/price"
+	resp, b := do(t, srv, "PUT", path, "dev:seller", map[string]int{"price": 1300, "expectedPrice": 1000}, nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"price":1300`) {
+		t.Fatalf("値上げ: %d %s", resp.StatusCode, b)
+	}
+	if _, b := do(t, srv, "GET", "/api/v1/items/"+id, "", nil, nil); !strings.Contains(string(b), `"price":1300`) {
+		t.Fatalf("詳細にも反映: %s", b)
+	}
+	if resp, b := do(t, srv, "PUT", path, "dev:seller", map[string]int{"price": 900, "expectedPrice": 1000}, nil); resp.StatusCode != 409 || !strings.Contains(string(b), "price_changed") {
+		t.Fatalf("古い価格を見ていたら上書きしない: %d %s", resp.StatusCode, b)
+	}
+	if resp, _ := do(t, srv, "PUT", path, "dev:buyer", map[string]int{"price": 300, "expectedPrice": 1300}, nil); resp.StatusCode != 404 {
+		t.Fatalf("出品者以外は変えられない: %d", resp.StatusCode)
+	}
+	if resp, _ := do(t, srv, "PUT", path, "dev:seller", map[string]int{"price": 299, "expectedPrice": 1300}, nil); resp.StatusCode != 400 {
+		t.Fatalf("出品できない価格: %d", resp.StatusCode)
+	}
+	// 値上げの前の価格を見ていた買い手は、新しい価格では買わされない
+	var body map[string]any
+	_ = json.Unmarshal([]byte(mustJSON(t, pinBody)), &body)
+	body["expectedPrice"] = 1000
+	if resp, b := do(t, srv, "POST", "/api/v1/items/"+id+"/purchase", "dev:buyer", body, nil); resp.StatusCode != 409 || !strings.Contains(string(b), "price_changed") {
+		t.Fatalf("値上げ後に古い価格で買えない: %d %s", resp.StatusCode, b)
 	}
 }

@@ -99,6 +99,16 @@ func BuildNegotiationText(in NegotiationInput) string {
 	} else {
 		b.WriteString("ほかのサイトの相場: 不明\n\n")
 	}
+	if m := in.Market; m != nil && len(m.Sites) > 0 {
+		b.WriteString("ほかのサイトでいちばん安い価格（送料は含まない目安）:")
+		for i, st := range m.Sites {
+			if i > 0 {
+				b.WriteString("、")
+			}
+			fmt.Fprintf(&b, " %s %d円", esc.Replace(st.Name), st.Min)
+		}
+		b.WriteString("\n\n")
+	}
 	if a := in.App; a.Median > 0 {
 		fmt.Fprintf(&b, "このアプリの似た商品の価格: %d〜%d円（真ん中 %d円、%d件のうち売れた %d件）\n\n", a.Low, a.High, a.Median, a.Count, a.Sold)
 	} else {
