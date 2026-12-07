@@ -62,6 +62,9 @@ type Store interface {
 	UpdateItem(ctx context.Context, it domain.Item) error
 	// HideItem は出品中で本人のときだけ取り下げる（status を hidden に。取引の記録は残す）。
 	HideItem(ctx context.Context, id, sellerID string, at time.Time) error
+	// ChangePrice は定額の出品中で本人の商品の価格を from から to に変える。価格が from でなければ domain.ErrPriceChanged、
+	// 出品中でない・本人でない・オークションなら domain.ErrConflict。
+	ChangePrice(ctx context.Context, id, sellerID string, from, to int, at time.Time) error
 	// TagAliases は、覚えてあるタグの言い換え（正規化形 → 別名）。無いものは返さない。
 	TagAliases(ctx context.Context, norms []string) (map[string][]string, error)
 	// SaveTagAliases は AI から得た言い換えを覚える（次からは AI を呼ばずに済む。ほかの出品者も使う）。

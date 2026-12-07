@@ -331,6 +331,25 @@ WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND bid_count = 0`,
 	})
 }
 
+func (s *Store) ChangePrice(ctx context.Context, id, sellerID string, from, to int, at time.Time) error {
+	// 見ていた価格（from）のときだけ変える。購入は FOR UPDATE で行をロックするので、購入と同時でもどちらか一方だけが通る
+	res, err := s.db.ExecContext(ctx, `UPDATE items SET price = ?, updated_at = ?
+WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND sale_type = 'fixed' AND price = ?`, to, at, id, sellerID, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var price int
+		err := s.db.QueryRowContext(ctx, `SELECT price FROM items WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND sale_type = 'fixed'`,
+			id, sellerID).Scan(&price)
+		if err == nil && price != from {
+			return domain.ErrPriceChanged
+		}
+		return domain.ErrConflict
+	}
+	return nil
+}
+
 func (s *Store) HideItem(ctx context.Context, id, sellerID string, at time.Time) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE items SET status = 'hidden', updated_at = ? WHERE id = ? AND seller_id = ? AND status = 'on_sale' AND bid_count = 0`,
 		at, id, sellerID)

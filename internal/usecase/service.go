@@ -261,6 +261,39 @@ func (s *Service) UpdateItem(ctx context.Context, seller domain.User, id string,
 	return it, nil
 }
 
+// ChangePrice は値下げ交渉の画面から、出品者が価格だけを変える（値上げも値下げもできる）。
+// expected は出品者が見ていた価格。そのあいだに変わっていれば domain.ErrPriceChanged（ほかの画面で直した値を上書きしない）。
+// 買い手の購入も「見ていた価格」と比べるので、値上げした直後に古い価格の画面から買われても、新しい価格で決まることはない。
+func (s *Service) ChangePrice(ctx context.Context, seller domain.User, id string, price, expected int) (domain.Item, error) {
+	if price < domain.MinPrice || price > domain.MaxPrice {
+		return domain.Item{}, &domain.ValidationError{Field: "price", Message: "300〜9,999,999円で入力してください"}
+	}
+	it, err := s.ownItem(ctx, seller, id)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	if it.SaleType == domain.SaleAuction {
+		return domain.Item{}, domain.ErrConflict // オークションの価格は入札で決まる
+	}
+	if expected != 0 && it.Price != expected {
+		return domain.Item{}, domain.ErrPriceChanged
+	}
+	if price == it.Price {
+		return it, nil
+	}
+	now := s.now().UTC()
+	if err := s.store.ChangePrice(ctx, it.ID, seller.ID, it.Price, price, now); err != nil {
+		return domain.Item{}, err
+	}
+	prev := it.Price
+	it.Price, it.UpdatedAt = price, now
+	s.firstPage.Clear()
+	if price < prev {
+		s.notifyPriceDrop(ctx, seller, it, prev)
+	}
+	return it, nil
+}
+
 // HideItem は出品を取り下げる（一覧・詳細に出なくなる）。
 func (s *Service) HideItem(ctx context.Context, seller domain.User, id string) error {
 	if _, err := s.ownItem(ctx, seller, id); err != nil {

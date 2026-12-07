@@ -553,6 +553,21 @@ func (s *Store) UpdateItem(_ context.Context, it domain.Item) error {
 	return nil
 }
 
+func (s *Store) ChangePrice(_ context.Context, id, sellerID string, from, to int, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, ok := s.items[id]
+	if !ok || it.SellerID != sellerID || it.Status != domain.ItemOnSale || it.Auction != nil {
+		return domain.ErrConflict
+	}
+	if it.Price != from {
+		return domain.ErrPriceChanged
+	}
+	it.Price, it.UpdatedAt = to, at
+	s.items[id] = it
+	return nil
+}
+
 func (s *Store) HideItem(_ context.Context, id, sellerID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

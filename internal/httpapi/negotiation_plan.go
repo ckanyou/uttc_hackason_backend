@@ -18,7 +18,8 @@ import (
 
 type planOption struct {
 	// 買い手: bold（強気）・balanced（バランス）・safe（確実）
-	// 売り手: keep（価格を守る）・small（少しだけ譲る）・final（最終ライン）。売り手はなるべく値下げしない方向で案を出す
+	// 売り手: keep（価格を守る）・small（少しだけ譲る）・final（最終ライン）。売り手はなるべく値下げしない方向で案を出す。
+	// 相場が出品価格よりはっきり高いときだけ、4つ目に raise（値上げ）を足す
 	Kind        string  `json:"kind"`
 	Price       int     `json:"price"`
 	Probability float64 `json:"probability"` // 受け入れられる見込みの目安（0〜1）
@@ -118,10 +119,17 @@ func (a *API) aiNegotiationPlan(w http.ResponseWriter, r *http.Request) {
 	if nc.Role == domain.RoleSeller {
 		kinds = sellerKinds
 	}
+	prob := func(price int) float64 {
+		return domain.SuccessProbability(domain.SuccessInput{Role: nc.Role, Price: price, ListPrice: in.ListPrice,
+			Reference: res.Reference, Offer: res.Offer, DaysListed: in.DaysListed, Likes: in.Likes})
+	}
 	for i, o := range draft.Options {
-		res.Options = append(res.Options, planOption{Kind: kinds[i], Price: o.Price, Message: o.Message,
-			Probability: domain.SuccessProbability(domain.SuccessInput{Role: nc.Role, Price: o.Price, ListPrice: in.ListPrice,
-				Reference: res.Reference, Offer: res.Offer, DaysListed: in.DaysListed, Likes: in.Likes})})
+		res.Options = append(res.Options, planOption{Kind: kinds[i], Price: o.Price, Message: o.Message, Probability: prob(o.Price)})
+	}
+	if nc.Role == domain.RoleSeller {
+		if p, ok := raisePrice(in.ListPrice, res.Reference); ok {
+			res.Options = append(res.Options, planOption{Kind: "raise", Price: p, Message: raiseMessage(in.Lang, res.Reference, p), Probability: prob(p)})
+		}
 	}
 	writeJSON(w, r, http.StatusOK, res, private)
 }
@@ -160,6 +168,24 @@ func fallbackPlan(in ai.NegotiationInput, ref int) ai.NegotiationPlanDraft {
 	return d.Clamp(in)
 }
 
+// raisePrice は売り手の値上げの案。相場の目安が出品価格より5%以上高いときだけ、相場の目安まで（出品価格の2割増しまで）上げる。
+// 値上げは相場の範囲に収める（相場より高くすると売れにくくなるだけなので）。
+func raisePrice(list, ref int) (int, bool) {
+	if ref*100 < list*105 {
+		return 0, false
+	}
+	p := min(ref, list*120/100, domain.MaxPrice)
+	p = p / 10 * 10 // 10円単位に切り下げ（相場の目安を超えないように）
+	return p, p > list
+}
+
+func raiseMessage(lang string, ref, p int) string {
+	if lang == ai.LangEN {
+		return fmt.Sprintf("Thank you for your message. Similar items sell for about %d yen elsewhere, so I plan to revise the price to %d yen. The current price is available until then.", ref, p)
+	}
+	return fmt.Sprintf("ご連絡ありがとうございます。ほかのサイトなどの相場が%d円前後のため、価格を%d円に見直す予定です。今の価格のうちにご購入いただけましたら、すぐに発送いたします。", ref, p)
+}
+
 type chatRequest struct {
 	// Text は本人の新しい質問。それまでの履歴はサーバーが持っている（画面からは送らない）
 	Text string `json:"text"`
@@ -171,7 +197,7 @@ type chatRequest struct {
 	} `json:"plan"`
 }
 
-var kindNames = map[string]string{"bold": "強気", "balanced": "バランス", "safe": "確実", "keep": "価格を守る", "small": "少しだけ譲る", "final": "最終ライン"}
+var kindNames = map[string]string{"bold": "強気", "balanced": "バランス", "safe": "確実", "keep": "価格を守る", "small": "少しだけ譲る", "final": "最終ライン", "raise": "値上げ"}
 
 const (
 	maxChatTurns   = 12
@@ -196,7 +222,7 @@ func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Text = strings.TrimSpace(req.Text)
-	if req.Text == "" || utf8.RuneCountInString(req.Text) > maxChatTurnLen || len(req.Plan) > 3 {
+	if req.Text == "" || utf8.RuneCountInString(req.Text) > maxChatTurnLen || len(req.Plan) > 4 {
 		a.writeError(w, r, errBadRequest)
 		return
 	}
@@ -214,7 +240,11 @@ func (a *API) aiNegotiationChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var plan strings.Builder
 	for _, p := range req.Plan {
-		if p.Price >= domain.MinPrice && p.Price <= in.ListPrice && p.Probability >= 0 && p.Probability <= 1 {
+		limit := in.ListPrice
+		if p.Kind == "raise" {
+			limit = domain.MaxPrice
+		}
+		if kindNames[p.Kind] != "" && p.Price >= domain.MinPrice && p.Price <= limit && p.Probability >= 0 && p.Probability <= 1 {
 			fmt.Fprintf(&plan, "- %s: %d円（成功率の目安 %.0f%%）\n", kindNames[p.Kind], p.Price, p.Probability*100)
 		}
 	}
