@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strconv"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -145,5 +146,23 @@ func TestNegotiationPlanWithoutAI(t *testing.T) {
 	}
 	if resp, _ := do(t, srv, "POST", base+"/chat", "dev:seller", map[string]any{"text": "x"}, nil); resp.StatusCode != 503 {
 		t.Fatalf("相談は AI が要る: %d", resp.StatusCode)
+	}
+}
+
+// 案の金額と、送る文の中の金額がそろっている（丸めで食い違わない）。
+func TestNegotiationPlanMessageMatchesPrice(t *testing.T) {
+	srv, base := newPlanServer(t, nil)
+	for _, who := range []string{"dev:buyer", "dev:seller"} {
+		_, b := do(t, srv, "POST", base+"/plan", who, nil, nil)
+		var got planBody
+		_ = json.Unmarshal(b, &got)
+		for _, o := range got.Options {
+			if o.Price%10 != 0 && o.Price != 1000 {
+				t.Errorf("10円単位: %d", o.Price)
+			}
+			if o.Price != 1000 && !strings.Contains(o.Message, strconv.Itoa(o.Price)+"円") {
+				t.Errorf("%s: 文の金額が案と違う: %d %q", who, o.Price, o.Message)
+			}
+		}
 	}
 }

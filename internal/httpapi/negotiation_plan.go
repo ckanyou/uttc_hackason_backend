@@ -142,6 +142,9 @@ func fallbackPlan(in ai.NegotiationInput, ref int) ai.NegotiationPlanDraft {
 		d.Reason = "Calculated from the reference price and list price (without AI)."
 	}
 	for _, p := range ps {
+		if p != list {
+			p = (p + 5) / 10 * 10 // 10円単位にしてから文を作る（文の金額と案の金額をそろえる）
+		}
 		msg := fmt.Sprintf("%d円でお譲りいただくことは可能でしょうか。", p)
 		if in.Role == string(domain.RoleSeller) {
 			msg = fmt.Sprintf("ご連絡ありがとうございます。%d円でしたらお譲りできます。", p)
