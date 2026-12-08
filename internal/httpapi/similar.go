@@ -47,5 +47,6 @@ func (a *API) similarItems(w http.ResponseWriter, r *http.Request) {
 	if viewer != "" {
 		cache = private
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"items": usecase.TrimSimilar(items)}, cache)
+	out := localizeTitles(a, r, usecase.TrimSimilar(items), func(it *usecase.SimilarItem) *string { return &it.Title })
+	writeJSON(w, r, http.StatusOK, map[string]any{"items": out}, cache)
 }

@@ -758,3 +758,22 @@ func TestChangePrice(t *testing.T) {
 		t.Fatalf("本人以外: %v", err)
 	}
 }
+
+func TestTranslations(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	h1, h2 := domain.NewID()+"012345", domain.NewID()+"abcdef" // 32文字
+	if err := s.SaveTranslations(ctx, "en", map[string]string{h1: "Linear algebra", h2: "Earphones"}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveTranslations(ctx, "en", map[string]string{h1: "Linear Algebra"}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Translations(ctx, "en", []string{h1, h2, "missing0000000000000000000000000"})
+	if err != nil || len(got) != 2 || got[h1] != "Linear Algebra" || got[h2] != "Earphones" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if got, _ := s.Translations(ctx, "fr", []string{h1}); len(got) != 0 {
+		t.Fatalf("言語ごとに分ける: %v", got)
+	}
+}

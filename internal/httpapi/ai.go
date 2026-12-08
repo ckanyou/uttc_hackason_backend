@@ -42,6 +42,8 @@ type AIDeps struct {
 	Tagger ai.Tagger
 	// Planner は値下げ交渉の3つの案と相談（nil なら案は式だけで作り、相談は 503）
 	Planner ai.NegotiationPlanner
+	// Translator は英語の画面での商品名・説明の翻訳（nil なら訳さない）
+	Translator ai.Translator
 }
 
 var conditionLabels = map[domain.Condition]string{

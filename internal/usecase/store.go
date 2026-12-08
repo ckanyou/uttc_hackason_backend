@@ -65,6 +65,10 @@ type Store interface {
 	// ChangePrice は定額の出品中で本人の商品の価格を from から to に変える。価格が from でなければ domain.ErrPriceChanged、
 	// 出品中でない・本人でない・オークションなら domain.ErrConflict。
 	ChangePrice(ctx context.Context, id, sellerID string, from, to int, at time.Time) error
+	// Translations は覚えている翻訳（元の文のハッシュ → 訳）。無いものは map に入らない。
+	Translations(ctx context.Context, lang string, hashes []string) (map[string]string, error)
+	// SaveTranslations は翻訳を覚える（同じハッシュがあれば上書き）。
+	SaveTranslations(ctx context.Context, lang string, byHash map[string]string, at time.Time) error
 	// TagAliases は、覚えてあるタグの言い換え（正規化形 → 別名）。無いものは返さない。
 	TagAliases(ctx context.Context, norms []string) (map[string][]string, error)
 	// SaveTagAliases は AI から得た言い換えを覚える（次からは AI を呼ばずに済む。ほかの出品者も使う）。

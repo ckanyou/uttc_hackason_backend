@@ -24,6 +24,7 @@ type API struct {
 	ai          *AIDeps
 	sockets     *SocketDeps
 	models      *ml.Models
+	tr          *translator
 	// TrustProxy は X-Forwarded-For を信じるか（Cloud Run の本番だけ true）。計測の IP ごとの回数制限に使う
 	TrustProxy bool
 }
@@ -32,7 +33,11 @@ type API struct {
 func New(svc *usecase.Service, log *slog.Logger, writeLimits *middleware.RateLimiter, aiDeps *AIDeps) *API {
 	// 計測は1つの IP から瞬間5回、その後は5秒に1回まで（画面を閉じるたびに1回送る想定）
 	perf := middleware.NewRateLimiter(0.2, 5, 100_000)
-	return &API{svc: svc, log: log, writeLimits: writeLimits, perfLimits: perf, ai: aiDeps}
+	a := &API{svc: svc, log: log, writeLimits: writeLimits, perfLimits: perf, ai: aiDeps}
+	if aiDeps != nil && aiDeps.Translator != nil {
+		a.tr = newTranslator(aiDeps.Translator, svc, func(msg string, args ...any) { log.Warn(msg, args...) })
+	}
+	return a
 }
 
 // Routes は全エンドポイント。Go 1.22 以降の ServeMux のメソッド・パス変数を使う。
@@ -244,7 +249,7 @@ func (a *API) listItems(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	resp := itemsResponse{Items: items}
+	resp := itemsResponse{Items: a.localizeSummaries(r, items)}
 	limit := f.Limit
 	if limit <= 0 || limit > 60 {
 		limit = 30
@@ -262,7 +267,7 @@ func (a *API) getItem(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, it, noCache)
+	writeJSON(w, r, http.StatusOK, a.localizeItem(r, it), noCache)
 }
 
 func (a *API) createItem(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +355,7 @@ func (a *API) myItems(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, privateRevalidate)
+	writeJSON(w, r, http.StatusOK, itemsResponse{Items: a.localizeSummaries(r, items)}, privateRevalidate)
 }
 
 // myAddress は最後に使った配送先（購入画面に最初から入れておく）。まだ無ければ null。
@@ -453,7 +458,7 @@ func (a *API) userItems(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, noCache)
+	writeJSON(w, r, http.StatusOK, itemsResponse{Items: a.localizeSummaries(r, items)}, noCache)
 }
 
 func (a *API) userReviews(w http.ResponseWriter, r *http.Request) {

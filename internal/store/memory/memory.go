@@ -13,28 +13,29 @@ import (
 )
 
 type Store struct {
-	mu         sync.Mutex
-	users      map[string]domain.User // key: ID
-	byFirebase map[string]string
-	categories []domain.Category
-	items      map[string]domain.Item
-	txs        map[string]domain.Transaction
-	txByItem   map[string]string
-	convs      map[string]domain.Conversation
-	convByKey  map[string]string                      // item_id + buyer_id → 会話 ID
-	messages   map[string][]domain.Message            // 会話 ID → 古い順
-	reviews    map[string][]domain.Review             // 取引 ID → 古い順
-	perf       []domain.PerfEvent                     // 古い順。上限つき
-	likes      map[[2]string]time.Time                // {user, item} → いいねした時刻
-	comments   map[string]domain.Comment              // ID → コメント
-	notifs     map[string][]domain.Notification       // ユーザー ID → 古い順
-	bids       map[string][]domain.Bid                // 商品 ID → 入札（古い順）
-	reports    map[string]domain.Report               // ID → 通報
-	blocks     map[[2]string]time.Time                // {blocker, blocked} → ブロックした時刻
-	follows    map[[2]string]time.Time                // {follower, followee} → フォローした時刻
-	aliases    map[string][]string                    // タグの正規化形 → 言い換え
-	presence   map[string][2]time.Time                // ユーザー ID → {オンラインの期限, 最後に見えた時刻}
-	negoChats  map[[2]string][]domain.NegotiationTurn // {会話 ID, 本人 ID} → AI との相談の履歴
+	mu           sync.Mutex
+	users        map[string]domain.User // key: ID
+	byFirebase   map[string]string
+	categories   []domain.Category
+	items        map[string]domain.Item
+	translations map[string]string // key: lang|hash
+	txs          map[string]domain.Transaction
+	txByItem     map[string]string
+	convs        map[string]domain.Conversation
+	convByKey    map[string]string                      // item_id + buyer_id → 会話 ID
+	messages     map[string][]domain.Message            // 会話 ID → 古い順
+	reviews      map[string][]domain.Review             // 取引 ID → 古い順
+	perf         []domain.PerfEvent                     // 古い順。上限つき
+	likes        map[[2]string]time.Time                // {user, item} → いいねした時刻
+	comments     map[string]domain.Comment              // ID → コメント
+	notifs       map[string][]domain.Notification       // ユーザー ID → 古い順
+	bids         map[string][]domain.Bid                // 商品 ID → 入札（古い順）
+	reports      map[string]domain.Report               // ID → 通報
+	blocks       map[[2]string]time.Time                // {blocker, blocked} → ブロックした時刻
+	follows      map[[2]string]time.Time                // {follower, followee} → フォローした時刻
+	aliases      map[string][]string                    // タグの正規化形 → 言い換え
+	presence     map[string][2]time.Time                // ユーザー ID → {オンラインの期限, 最後に見えた時刻}
+	negoChats    map[[2]string][]domain.NegotiationTurn // {会話 ID, 本人 ID} → AI との相談の履歴
 }
 
 func New(categories []domain.Category) *Store {
@@ -730,5 +731,29 @@ func (s *Store) ClearNegotiationTurns(_ context.Context, convID, userID string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.negoChats, [2]string{convID, userID})
+	return nil
+}
+
+func (s *Store) Translations(_ context.Context, lang string, hashes []string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for _, h := range hashes {
+		if v, ok := s.translations[lang+"|"+h]; ok {
+			out[h] = v
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) SaveTranslations(_ context.Context, lang string, byHash map[string]string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.translations == nil {
+		s.translations = map[string]string{}
+	}
+	for h, v := range byHash {
+		s.translations[lang+"|"+h] = v
+	}
 	return nil
 }

@@ -48,7 +48,7 @@ func (a *API) likedItems(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, itemsResponse{Items: items}, privateRevalidate)
+	writeJSON(w, r, http.StatusOK, itemsResponse{Items: a.localizeSummaries(r, items)}, privateRevalidate)
 }
 
 // ---- コメント ----
